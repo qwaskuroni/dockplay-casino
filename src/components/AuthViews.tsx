@@ -2,8 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { Check, ChevronLeft, Eye, EyeOff, Lock, Phone } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import type { Translations } from '../lib/i18n';
-import { apiRequest } from '../lib/api';
-import { ensureFirestorePlayerProfile, signInWithGoogleFirebase } from '../lib/firebaseStore';
+import { apiRequest, ApiError } from '../lib/api';
+import {
+  checkIsFirestoreAdmin,
+  ensureFirestorePlayerProfile,
+  loginWithPhoneNoOtp,
+  registerWithPhoneNoOtp,
+  signInWithGoogleFirebase,
+} from '../lib/firebaseStore';
 import type { AuthUser } from '../types';
 
 interface LoginViewProps {
@@ -39,6 +45,16 @@ export function LoginView({ siteName, onBack, onSwitchRegister, onAuthSuccess, t
       });
       onAuthSuccess(res.token, res.user);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        try {
+          const fbRes = await loginWithPhoneNoOtp(phone.trim(), password);
+          onAuthSuccess(fbRes.token, fbRes.user, true);
+          return;
+        } catch (fbErr) {
+          setError(fbErr instanceof Error ? fbErr.message : 'Login failed.');
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : 'Login failed.');
     } finally {
       setSubmitting(false);
@@ -50,8 +66,30 @@ export function LoginView({ siteName, onBack, onSwitchRegister, onAuthSuccess, t
     setSubmitting(true);
     try {
       const fbUser = await signInWithGoogleFirebase();
-      const profile = await ensureFirestorePlayerProfile(fbUser);
+      const isAdmin = await checkIsFirestoreAdmin();
       const idToken = await fbUser.getIdToken();
+      if (isAdmin) {
+        onAuthSuccess(
+          idToken,
+          {
+            id: fbUser.uid,
+            phone: fbUser.email || 'Admin',
+            role: 'admin',
+            balance: 0,
+            rebateBalance: 0,
+            referralCode: 'ADMIN',
+            favorites: [],
+            vipLevel: 'VIP1',
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            email: fbUser.email || '',
+            nickname: fbUser.displayName || 'Admin',
+          },
+          true
+        );
+        return;
+      }
+      const profile = await ensureFirestorePlayerProfile(fbUser);
       onAuthSuccess(idToken, profile, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
@@ -206,7 +244,7 @@ interface RegisterViewProps {
   registrationOpen: boolean;
   onBack: () => void;
   onSwitchLogin: () => void;
-  onAuthSuccess: (token: string, user: AuthUser) => void;
+  onAuthSuccess: (token: string, user: AuthUser, firebaseAuth?: boolean) => void;
   t: Translations;
 }
 
@@ -266,7 +304,58 @@ export function RegisterView({
       });
       onAuthSuccess(res.token, res.user);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        try {
+          const fbRes = await registerWithPhoneNoOtp(phone.trim(), password);
+          onAuthSuccess(fbRes.token, fbRes.user, true);
+          return;
+        } catch (fbErr) {
+          setError(fbErr instanceof Error ? fbErr.message : 'Registration failed.');
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : 'Registration failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGoogleRegister() {
+    setError('');
+    if (!registrationOpen) {
+      setError('Registration is currently closed.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const fbUser = await signInWithGoogleFirebase();
+      const isAdmin = await checkIsFirestoreAdmin();
+      const idToken = await fbUser.getIdToken();
+      if (isAdmin) {
+        onAuthSuccess(
+          idToken,
+          {
+            id: fbUser.uid,
+            phone: fbUser.email || 'Admin',
+            role: 'admin',
+            balance: 0,
+            rebateBalance: 0,
+            referralCode: 'ADMIN',
+            favorites: [],
+            vipLevel: 'VIP1',
+            status: 'active',
+            createdAt: new Date().toISOString(),
+            email: fbUser.email || '',
+            nickname: fbUser.displayName || 'Admin',
+          },
+          true
+        );
+        return;
+      }
+      const profile = await ensureFirestorePlayerProfile(fbUser);
+      onAuthSuccess(idToken, profile, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-up failed.');
     } finally {
       setSubmitting(false);
     }
@@ -417,6 +506,27 @@ export function RegisterView({
               className="dockplay-gold-btn mt-2 w-full h-[50px] rounded-xl text-[16px] font-bold transition-transform active:scale-[0.99] disabled:opacity-60 cursor-pointer"
             >
               {submitting ? '...' : t.register}
+            </button>
+
+            <div className="relative flex items-center py-2">
+              <div className="flex-1 border-t border-[#0f5658]" />
+              <span className="px-3 text-xs text-slate-400">OR</span>
+              <div className="flex-1 border-t border-[#0f5658]" />
+            </div>
+
+            <button
+              type="button"
+              disabled={submitting || !registrationOpen}
+              onClick={handleGoogleRegister}
+              className="flex w-full h-[46px] items-center justify-center gap-2.5 rounded-xl bg-white text-slate-900 text-sm font-bold hover:bg-slate-100 transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z" />
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.1A12 12 0 0 0 12 24z" />
+                <path fill="#FBBC05" d="M5.28 14.3a7.18 7.18 0 0 1 0-4.6V6.6H1.27a12 12 0 0 0 0 10.8l4.01-3.1z" />
+                <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.6l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75z" />
+              </svg>
+              Continue with Google
             </button>
           </form>
         </div>

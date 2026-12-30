@@ -14,7 +14,7 @@ service cloud.firestore {
     function existing() { return resource.data; }
     function isSignedIn() { return request.auth != null; }
     function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
-    function isOwner(userId) { return isVerified() && request.auth.uid == userId; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
     function isAdmin() {
       return isVerified() && (
         request.auth.token.email == 'marymdouskurny@gmail.com' ||
@@ -194,6 +194,17 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // ---------- Admin Capability Check (no email hardcoded in client) ----------
+    match /admin_access/{docId} {
+      allow get: if isValidId(docId) && docId == 'check' && isAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    // ---------- Admin Transaction Overview (collectionGroup) ----------
+    match /{path=**}/transactions/{txId} {
+      allow list: if isAdmin();
+    }
+
     // ---------- Public Catalog Collections (Netlify live data) ----------
     match /public_site/{docId} {
       allow get: if isValidId(docId) && docId == 'config';
@@ -288,7 +299,7 @@ service cloud.firestore {
 
       match /transactions/{txId} {
         allow get: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
-        allow list: if (isVerified() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid) || isAdmin();
+        allow list: if (isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId)
           && isValidId(txId)
           && exists(/databases/$(database)/documents/users/$(userId))
@@ -317,7 +328,7 @@ service cloud.firestore {
 
       match /suggestions/{sugId} {
         allow get: if isValidId(userId) && isValidId(sugId) && (isOwner(userId) || isAdmin());
-        allow list: if (isVerified() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid) || isAdmin();
+        allow list: if (isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId)
           && isValidId(sugId)
           && exists(/databases/$(database)/documents/users/$(userId))

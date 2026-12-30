@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatMoney } from './lib/api';
 import {
+  checkIsFirestoreAdmin,
   ensureFirestorePlayerProfile,
   fetchPublicBootstrapFromFirestore,
   signOutFirebase,
@@ -251,12 +252,34 @@ export default function App() {
     return () => unsub();
   }, [loadBootstrap]);
 
-  // Restore Firebase Google session if player previously logged in via Firebase
+  // Restore Firebase Google session (Admin or Player)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser && !token) {
         try {
+          const isAdmin = await checkIsFirestoreAdmin();
+          const idToken = await fbUser.getIdToken();
+          if (isAdmin) {
+            setToken(idToken);
+            setUser({
+              id: fbUser.uid,
+              phone: fbUser.email || 'Admin',
+              role: 'admin',
+              balance: 0,
+              rebateBalance: 0,
+              referralCode: 'ADMIN',
+              favorites: [],
+              vipLevel: 'VIP1',
+              status: 'active',
+              createdAt: new Date().toISOString(),
+              email: fbUser.email || '',
+              nickname: fbUser.displayName || 'Admin',
+            });
+            setIsFirebaseSession(true);
+            return;
+          }
           const profile = await ensureFirestorePlayerProfile(fbUser);
+          setToken(idToken);
           setUser((prev) => prev ?? profile);
           setIsFirebaseSession(true);
         } catch {
@@ -370,6 +393,16 @@ export default function App() {
       setSelectedGame(null);
       setLaunchState(res);
     } catch (err) {
+      if (game.directLaunchUrl) {
+        setSelectedGame(null);
+        setLaunchState({
+          launchUrl: game.directLaunchUrl,
+          gameTitle: game.title,
+          provider: game.provider,
+          mode,
+        });
+        return;
+      }
       setLaunchError(err instanceof Error ? err.message : 'Failed to launch game.');
     } finally {
       setLaunchBusyMode(null);
@@ -402,6 +435,7 @@ export default function App() {
         token={token}
         adminPhone={user.phone}
         currencySymbol={data.settings.currencySymbol}
+        isCloudMode={isFirebaseSession}
         onRefreshPublic={loadBootstrap}
         onLogout={handleLogout}
       />

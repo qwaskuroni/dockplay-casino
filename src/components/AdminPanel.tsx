@@ -25,6 +25,12 @@ import { AdminApiSection, AdminGamesSection } from './admin/AdminApiAndGames';
 import { AdminContentSection } from './admin/AdminContentSection';
 import { AdminRewardsSection } from './admin/AdminRewardsSection';
 import { AdminCloudSection } from './admin/AdminCloudSection';
+import {
+  adjustCloudUserBalance,
+  decideCloudTransaction,
+  loadCloudAdminSnapshot,
+  setCloudUserStatus,
+} from '../lib/firebaseAdmin';
 
 type AdminSection =
   | 'overview'
@@ -42,6 +48,7 @@ interface AdminPanelProps {
   token: string;
   adminPhone: string;
   currencySymbol: string;
+  isCloudMode?: boolean;
   onRefreshPublic: () => void;
   onLogout: () => void;
 }
@@ -50,6 +57,7 @@ export function AdminPanel({
   token,
   adminPhone,
   currencySymbol,
+  isCloudMode = false,
   onRefreshPublic,
   onLogout,
 }: AdminPanelProps) {
@@ -65,6 +73,14 @@ export function AdminPanel({
   const [notice, setNotice] = useState('');
 
   async function refreshAll() {
+    if (isCloudMode) {
+      const snap = await loadCloudAdminSnapshot();
+      setOverview(snap.overview);
+      setUsers(snap.users);
+      setTransactions(snap.transactions);
+      onRefreshPublic();
+      return;
+    }
     const [ov, us, tx] = await Promise.all([
       apiRequest<AdminOverviewPayload>('/api/admin/overview', { token }),
       apiRequest<{ users: AdminUserItem[] }>('/api/admin/users', { token }),
@@ -78,18 +94,22 @@ export function AdminPanel({
 
   useEffect(() => {
     refreshAll().catch(() => {});
-  }, [token]);
+  }, [token, isCloudMode]);
 
   async function handleBalanceAdjust(e: FormEvent) {
     e.preventDefault();
     if (!adjustTarget) return;
     setNotice('');
     try {
-      await apiRequest(`/api/admin/users/${adjustTarget.id}/balance`, {
-        method: 'POST',
-        token,
-        body: { amount: Number(adjustAmount), note: adjustNote },
-      });
+      if (isCloudMode) {
+        await adjustCloudUserBalance(adjustTarget.id, Number(adjustAmount), adjustNote);
+      } else {
+        await apiRequest(`/api/admin/users/${adjustTarget.id}/balance`, {
+          method: 'POST',
+          token,
+          body: { amount: Number(adjustAmount), note: adjustNote },
+        });
+      }
       setAdjustTarget(null);
       setAdjustAmount('');
       setAdjustNote('');
@@ -100,20 +120,30 @@ export function AdminPanel({
   }
 
   async function togglePlayerStatus(u: AdminUserItem) {
-    await apiRequest(`/api/admin/users/${u.id}/status`, {
-      method: 'PATCH',
-      token,
-      body: { status: u.status === 'active' ? 'suspended' : 'active' },
-    });
+    const nextStatus = u.status === 'active' ? 'suspended' : 'active';
+    if (isCloudMode) {
+      await setCloudUserStatus(u.id, nextStatus);
+    } else {
+      await apiRequest(`/api/admin/users/${u.id}/status`, {
+        method: 'PATCH',
+        token,
+        body: { status: nextStatus },
+      });
+    }
     await refreshAll();
   }
 
   async function decideTx(id: string, decision: 'approved' | 'rejected') {
-    await apiRequest(`/api/admin/transactions/${id}/decide`, {
-      method: 'POST',
-      token,
-      body: { decision },
-    });
+    if (isCloudMode) {
+      const target = transactions.find((t) => t.id === id);
+      if (target) await decideCloudTransaction(target, decision);
+    } else {
+      await apiRequest(`/api/admin/transactions/${id}/decide`, {
+        method: 'POST',
+        token,
+        body: { decision },
+      });
+    }
     await refreshAll();
   }
 

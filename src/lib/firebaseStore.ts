@@ -1,4 +1,10 @@
-import { signInWithPopup, signOut as fbSignOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut as fbSignOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -175,6 +181,105 @@ export async function signInWithGoogleFirebase(): Promise<User> {
 
 export async function signOutFirebase(): Promise<void> {
   await fbSignOut(auth);
+}
+
+export async function checkIsFirestoreAdmin(): Promise<boolean> {
+  if (!auth.currentUser) return false;
+  try {
+    await getDoc(doc(db, 'admin_access', 'check'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function phoneToSyntheticEmail(phone: string): string {
+  const cleaned = phone.replace(/[^\d]/g, '');
+  if (cleaned.length < 7) {
+    throw new Error('Please enter a valid phone number.');
+  }
+  return `${cleaned}@dockplay.app`;
+}
+
+function mapFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/email-already-in-use') {
+    return 'This phone number is already registered. Please login instead.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Incorrect phone number or password.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Enable "Email/Password" in Firebase Console → Authentication → Sign-in method (no OTP required).';
+  }
+  return err instanceof Error ? err.message : 'Authentication failed.';
+}
+
+export async function registerWithPhoneNoOtp(phone: string, password: string): Promise<{
+  token: string;
+  user: AuthUser;
+}> {
+  const email = phoneToSyntheticEmail(phone);
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const fbUser = cred.user;
+    const cleanPhone = phone.replace(/[^\d+]/g, '').slice(0, 40);
+    const shortCode = fbUser.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
+    const nowIso = new Date().toISOString();
+    await setDoc(doc(db, 'users', fbUser.uid), {
+      uid: fbUser.uid,
+      email: MAX_STR(email, 200),
+      phone: MAX_STR(cleanPhone, 40),
+      nickname: MAX_STR(cleanPhone || 'Player', 80),
+      role: 'user',
+      balance: 0,
+      rebateBalance: 0,
+      referralCode: shortCode || 'MEMBER',
+      vipLevel: 'VIP1',
+      favorites: [],
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const token = await fbUser.getIdToken();
+    return {
+      token,
+      user: {
+        id: fbUser.uid,
+        phone: cleanPhone,
+        role: 'user',
+        balance: 0,
+        rebateBalance: 0,
+        referralCode: shortCode || 'MEMBER',
+        favorites: [],
+        vipLevel: 'VIP1',
+        status: 'active',
+        createdAt: nowIso,
+        nickname: cleanPhone,
+        email,
+      },
+    };
+  } catch (err) {
+    throw new Error(mapFirebaseAuthError(err));
+  }
+}
+
+export async function loginWithPhoneNoOtp(phone: string, password: string): Promise<{
+  token: string;
+  user: AuthUser;
+}> {
+  const email = phoneToSyntheticEmail(phone);
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const profile = await ensureFirestorePlayerProfile(cred.user);
+    const token = await cred.user.getIdToken();
+    return { token, user: profile };
+  } catch (err) {
+    throw new Error(mapFirebaseAuthError(err));
+  }
 }
 
 export async function ensureFirestorePlayerProfile(fbUser: User): Promise<AuthUser> {
