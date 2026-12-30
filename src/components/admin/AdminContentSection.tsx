@@ -104,7 +104,12 @@ export function AdminContentSection({ token, mode, isCloudMode = false, onRefres
   }
 
   useEffect(() => {
-    loadContent().catch(() => {});
+    loadContent().catch((err) => {
+      setNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to load data.',
+      });
+    });
   }, [token, isCloudMode]);
 
   async function runAction(fn: () => Promise<unknown>, okText: string) {

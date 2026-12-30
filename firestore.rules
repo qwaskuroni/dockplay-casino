@@ -248,7 +248,7 @@ service cloud.firestore {
 
     match /vipLevels/{vipId} {
       allow get: if isValidId(vipId);
-      allow list: if resource.data.minTurnover >= 0;
+      allow list: if resource.data.minTurnover >= 0 || isAdmin();
       allow create: if isValidId(vipId) && isAdmin() && isValidVipLevel(incoming()) && incoming().id == vipId;
       allow update: if isValidId(vipId) && isAdmin() && isValidVipLevel(incoming()) && incoming().id == existing().id;
       allow delete: if isValidId(vipId) && isAdmin();

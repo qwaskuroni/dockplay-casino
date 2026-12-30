@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import type {
@@ -46,8 +47,8 @@ export async function bumpPublicDataVersion(partial?: {
   const existing = snap.exists() ? snap.data() : {};
   const nextVersion = Math.floor(Date.now() / 1000);
   await setDoc(ref, {
-    siteName: MAX_STR(partial?.settings?.siteName ?? existing.siteName ?? 'dockplay', 64),
-    currencySymbol: MAX_STR(partial?.settings?.currencySymbol ?? existing.currencySymbol ?? '৳', 8),
+    siteName: MAX_STR(partial?.settings?.siteName ?? existing.siteName ?? 'dockplay', 64) || 'dockplay',
+    currencySymbol: MAX_STR(partial?.settings?.currencySymbol ?? existing.currencySymbol ?? '৳', 8) || '৳',
     defaultLanguage: (partial?.settings?.defaultLanguage ?? existing.defaultLanguage) === 'bn' ? 'bn' : 'en',
     registrationOpen: (partial?.settings?.registrationOpen ?? existing.registrationOpen) !== false,
     maintenanceMode: Boolean(partial?.settings?.maintenanceMode ?? existing.maintenanceMode ?? false),
@@ -269,40 +270,43 @@ export async function loadCloudContent(): Promise<{
   vipLevels: VipLevelItem[];
   paymentMethods: PaymentMethodItem[];
 }> {
-  try {
-    const [cfgSnap, bSnap, pSnap, mSnap, vSnap, paySnap] = await Promise.all([
-      getDoc(doc(db, 'public_site', 'config')),
-      getDocs(query(collection(db, 'banners'), limit(50))),
-      getDocs(query(collection(db, 'promotions'), limit(50))),
-      getDocs(query(collection(db, 'missions'), limit(50))),
-      getDocs(query(collection(db, 'vipLevels'), limit(50))),
-      getDocs(query(collection(db, 'paymentMethods'), limit(50))),
-    ]);
-    const cfg = cfgSnap.exists() ? cfgSnap.data() : {};
-    return {
-      settings: {
-        siteName: String(cfg.siteName || 'dockplay'),
-        currencySymbol: String(cfg.currencySymbol || '৳'),
-        defaultLanguage: cfg.defaultLanguage === 'bn' ? 'bn' : 'en',
-        registrationOpen: cfg.registrationOpen !== false,
-        maintenanceMode: Boolean(cfg.maintenanceMode),
-      },
-      announcement: String(cfg.announcement || ''),
-      supportLinks: {
-        whatsapp: String(cfg.whatsapp || ''),
-        facebook: String(cfg.facebook || ''),
-        telegram: String(cfg.telegram || ''),
-        liveChat: String(cfg.liveChat || ''),
-      },
-      banners: bSnap.docs.map((d) => d.data() as BannerItem).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-      promotions: pSnap.docs.map((d) => d.data() as PromotionItem),
-      missions: mSnap.docs.map((d) => d.data() as MissionItem),
-      vipLevels: vSnap.docs.map((d) => d.data() as VipLevelItem).sort((a, b) => (a.minTurnover ?? 0) - (b.minTurnover ?? 0)),
-      paymentMethods: paySnap.docs.map((d) => d.data() as PaymentMethodItem),
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'public_site/config');
-  }
+  const safeRead = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, label);
+    }
+  };
+  const [cfgSnap, bSnap, pSnap, mSnap, vSnap, paySnap] = await Promise.all([
+    safeRead('public_site/config', () => getDoc(doc(db, 'public_site', 'config'))),
+    safeRead('banners', () => getDocs(query(collection(db, 'banners'), limit(50)))),
+    safeRead('promotions', () => getDocs(query(collection(db, 'promotions'), limit(50)))),
+    safeRead('missions', () => getDocs(query(collection(db, 'missions'), limit(50)))),
+    safeRead('vipLevels', () => getDocs(query(collection(db, 'vipLevels'), where('minTurnover', '>=', 0), limit(50)))),
+    safeRead('paymentMethods', () => getDocs(query(collection(db, 'paymentMethods'), limit(50)))),
+  ]);
+  const cfg = cfgSnap.exists() ? cfgSnap.data() : {};
+  return {
+    settings: {
+      siteName: String(cfg.siteName || 'dockplay'),
+      currencySymbol: String(cfg.currencySymbol || '৳'),
+      defaultLanguage: cfg.defaultLanguage === 'bn' ? 'bn' : 'en',
+      registrationOpen: cfg.registrationOpen !== false,
+      maintenanceMode: Boolean(cfg.maintenanceMode),
+    },
+    announcement: String(cfg.announcement || ''),
+    supportLinks: {
+      whatsapp: String(cfg.whatsapp || ''),
+      facebook: String(cfg.facebook || ''),
+      telegram: String(cfg.telegram || ''),
+      liveChat: String(cfg.liveChat || ''),
+    },
+    banners: bSnap.docs.map((d) => d.data() as BannerItem).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    promotions: pSnap.docs.map((d) => d.data() as PromotionItem),
+    missions: mSnap.docs.map((d) => d.data() as MissionItem),
+    vipLevels: vSnap.docs.map((d) => d.data() as VipLevelItem).sort((a, b) => (a.minTurnover ?? 0) - (b.minTurnover ?? 0)),
+    paymentMethods: paySnap.docs.map((d) => d.data() as PaymentMethodItem),
+  };
 }
 
 export async function deleteCloudDoc(colName: string, id: string): Promise<void> {
@@ -373,7 +377,7 @@ export async function saveCloudPaymentMethod(pm: Omit<PaymentMethodItem, 'id' | 
   const id = makeId('pay');
   await setDoc(doc(db, 'paymentMethods', id), {
     id,
-    name: MAX_STR(pm.name, 80),
+    name: MAX_STR(pm.name, 80) || 'Payment Method',
     type: ['bkash', 'nagad', 'rocket', 'bank', 'usdt', 'other'].includes(pm.type) ? pm.type : 'other',
     accountNumber: MAX_STR(pm.accountNumber, 120),
     accountName: MAX_STR(pm.accountName, 120),
@@ -462,7 +466,7 @@ export async function getCloudCounts(): Promise<{
     getDocs(query(collection(db, 'banners'), limit(50))),
     getDocs(query(collection(db, 'promotions'), limit(50))),
     getDocs(query(collection(db, 'missions'), limit(50))),
-    getDocs(query(collection(db, 'vipLevels'), limit(50))),
+    getDocs(query(collection(db, 'vipLevels'), where('minTurnover', '>=', 0), limit(50))),
     getDocs(query(collection(db, 'paymentMethods'), limit(50))),
   ]);
   await bumpPublicDataVersion();
