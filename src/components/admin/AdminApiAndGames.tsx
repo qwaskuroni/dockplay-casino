@@ -13,15 +13,24 @@ import {
   Wifi,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
-import { deleteCloudGame, loadCloudGames, saveCloudGame } from '../../lib/firebaseAdmin';
+import {
+  deleteCloudGame,
+  loadCloudGameApiConfig,
+  loadCloudGames,
+  quickImportCloudGames,
+  saveCloudGame,
+  saveCloudGameApiConfig,
+  testCloudGameApiConnection,
+} from '../../lib/firebaseAdmin';
 import type { GameApiConfigPublic, GameItem } from '../../types';
 
 interface AdminApiSectionProps {
   token: string;
+  isCloudMode?: boolean;
   onRefreshParent: () => void;
 }
 
-export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps) {
+export function AdminApiSection({ token, isCloudMode = false, onRefreshParent }: AdminApiSectionProps) {
   const [config, setConfig] = useState<GameApiConfigPublic | null>(null);
   const [providerName, setProviderName] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -60,7 +69,10 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
   }
 
   useEffect(() => {
-    apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', { token })
+    const loader = isCloudMode
+      ? loadCloudGameApiConfig().then((config) => ({ config }))
+      : apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', { token });
+    loader
       .then((res) => {
         setConfig(res.config);
         setProviderName(res.config.providerName);
@@ -71,39 +83,54 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
         setCurrency(res.config.currency || 'BDT');
         setLanguage(res.config.language || 'en');
       })
-      .catch(() => {});
-  }, [token]);
+      .catch((err) => {
+        setNotice({
+          kind: 'err',
+          text: err instanceof Error ? err.message : 'Failed to load Game API config.',
+        });
+      });
+  }, [token, isCloudMode]);
 
   async function saveConfig(e: FormEvent) {
     e.preventDefault();
     setBusy('save');
     setNotice(null);
     try {
-      const res = await apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', {
-        method: 'PUT',
-        token,
-        body: {
-          providerName,
-          apiKey: apiKey || undefined,
-          embedInput: embedInput.trim() || undefined,
-          ...(showAdvanced
-            ? {
-                baseUrl,
-                agentCode,
-                secretKey: secretKey || undefined,
-                gameListEndpoint,
-                launchEndpoint,
-                currency,
-                language,
-              }
-            : {}),
-        },
-      });
-      setConfig(res.config);
+      const payload = {
+        providerName,
+        apiKey: apiKey || undefined,
+        embedInput: embedInput.trim() || undefined,
+        ...(showAdvanced
+          ? {
+              baseUrl,
+              agentCode,
+              secretKey: secretKey || undefined,
+              gameListEndpoint,
+              launchEndpoint,
+              currency,
+              language,
+            }
+          : {}),
+      };
+      const nextConfig = isCloudMode
+        ? await saveCloudGameApiConfig(payload)
+        : (
+            await apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', {
+              method: 'PUT',
+              token,
+              body: payload,
+            })
+          ).config;
+      setConfig(nextConfig);
       setApiKey('');
       setEmbedInput('');
       setSecretKey('');
-      setNotice({ kind: 'ok', text: 'Game API saved securely on server.' });
+      setNotice({
+        kind: 'ok',
+        text: isCloudMode
+          ? 'Game API & embed URL saved securely in Firebase (admin-only).'
+          : 'Game API saved securely on server.',
+      });
       onRefreshParent();
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Failed to save config.' });
@@ -116,16 +143,21 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
     setBusy('save');
     setNotice(null);
     try {
-      const res = await apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', {
-        method: 'PUT',
-        token,
-        body: {
-          clearApiKey: field === 'apiKey',
-          clearSecretKey: field === 'secretKey',
-          clearEmbed: field === 'embed',
-        },
-      });
-      setConfig(res.config);
+      const payload = {
+        clearApiKey: field === 'apiKey',
+        clearSecretKey: field === 'secretKey',
+        clearEmbed: field === 'embed',
+      };
+      const nextConfig = isCloudMode
+        ? await saveCloudGameApiConfig(payload)
+        : (
+            await apiRequest<{ config: GameApiConfigPublic }>('/api/admin/game-api', {
+              method: 'PUT',
+              token,
+              body: payload,
+            })
+          ).config;
+      setConfig(nextConfig);
       setNotice({
         kind: 'ok',
         text: field === 'apiKey' ? 'API Key removed.' : field === 'embed' ? 'Embed URL cleared.' : 'Secret Key removed.',
@@ -142,10 +174,12 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
     setBusy('test');
     setNotice(null);
     try {
-      const res = await apiRequest<{ ok: boolean; message: string }>('/api/admin/game-api/test', {
-        method: 'POST',
-        token,
-      });
+      const res = isCloudMode
+        ? await testCloudGameApiConnection()
+        : await apiRequest<{ ok: boolean; message: string }>('/api/admin/game-api/test', {
+            method: 'POST',
+            token,
+          });
       setNotice({ kind: 'ok', text: res.message });
     } catch (err) {
       setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Connection test failed.' });
@@ -158,6 +192,13 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
     setBusy('sync');
     setNotice(null);
     try {
+      if (isCloudMode) {
+        setNotice({
+          kind: 'err',
+          text: 'Direct REST sync requires a backend server (VITE_API_BASE_URL). On Netlify, use "Quick Import Games" below or "Games → Add Game".',
+        });
+        return;
+      }
       const res = await apiRequest<{
         added: number;
         updated: number;
@@ -186,20 +227,26 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
     setBusy('import');
     setNotice(null);
     try {
-      const res = await apiRequest<{
-        added: number;
-        skipped: number;
-        total: number;
-        config: GameApiConfigPublic;
-      }>('/api/admin/game-api/quick-import', {
-        method: 'POST',
-        token,
-        body: {
-          gameCodes: quickCodes,
-          providerName: quickProvider || providerName || 'Provider',
-          category: quickCategory,
-        },
-      });
+      const res = isCloudMode
+        ? await quickImportCloudGames({
+            gameCodes: quickCodes,
+            providerName: quickProvider || providerName || 'Provider',
+            category: quickCategory,
+          })
+        : await apiRequest<{
+            added: number;
+            skipped: number;
+            total: number;
+            config: GameApiConfigPublic;
+          }>('/api/admin/game-api/quick-import', {
+            method: 'POST',
+            token,
+            body: {
+              gameCodes: quickCodes,
+              providerName: quickProvider || providerName || 'Provider',
+              category: quickCategory,
+            },
+          });
       setConfig(res.config);
       setQuickCodes('');
       setNotice({

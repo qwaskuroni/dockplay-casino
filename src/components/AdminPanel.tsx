@@ -358,7 +358,7 @@ export function AdminPanel({
             </div>
           )}
 
-          {section === 'api' && <AdminApiSection token={token} onRefreshParent={refreshAll} />}
+          {section === 'api' && <AdminApiSection token={token} isCloudMode={isCloudMode} onRefreshParent={refreshAll} />}
           {section === 'games' && <AdminGamesSection token={token} isCloudMode={isCloudMode} onRefreshParent={refreshAll} />}
 
           {section === 'players' && (

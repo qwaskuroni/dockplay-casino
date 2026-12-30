@@ -17,6 +17,7 @@ import type {
   AdminOverviewPayload,
   AdminUserItem,
   BannerItem,
+  GameApiConfigPublic,
   GameItem,
   MissionItem,
   PaymentMethodItem,
@@ -69,10 +70,11 @@ export async function loadCloudAdminSnapshot(): Promise<{
   transactions: TransactionItem[];
 }> {
   try {
-    const [usersSnap, gamesSnap, txSnap] = await Promise.all([
+    const [usersSnap, gamesSnap, txSnap, apiSnap] = await Promise.all([
       getDocs(query(collection(db, 'users'), limit(200))),
       getDocs(query(collection(db, 'games'), limit(300))),
       getDocs(query(collectionGroup(db, 'transactions'), limit(200))),
+      getDoc(doc(db, 'admin_secrets', 'game_api')).catch(() => null),
     ]);
 
     const usersMap = new Map<string, string>();
@@ -140,7 +142,9 @@ export async function loadCloudAdminSnapshot(): Promise<{
           pendingWithdrawals: pendingWithdrawals.length,
           pendingDepositVolume: pendingDeposits.reduce((s, t) => s + t.amount, 0),
           pendingWithdrawVolume: pendingWithdrawals.reduce((s, t) => s + t.amount, 0),
-          gameApiConfigured: games.length > 0,
+          gameApiConfigured:
+            games.length > 0 ||
+            Boolean(apiSnap?.exists() && (apiSnap.data().apiKey || apiSnap.data().embedUrl)),
         },
         recentTransactions: transactions.slice(0, 10),
         auditLogs: [],
@@ -477,5 +481,256 @@ export async function getCloudCounts(): Promise<{
     missionsCount: m.size,
     vipCount: v.size,
     paymentCount: pay.size,
+  };
+}
+
+function extractEmbedUrlAndOrigin(rawInput: string): { embedUrl: string; embedBaseOrigin: string } {
+  const srcMatch = rawInput.match(/src\s*=\s*["']([^"']+)["']/i);
+  const extracted = (srcMatch ? srcMatch[1] : rawInput).trim();
+  if (!extracted) return { embedUrl: '', embedBaseOrigin: '' };
+  let parsed: URL;
+  try {
+    parsed = new URL(extracted);
+  } catch {
+    throw new Error('Enter a valid https:// URL or full <iframe> embed snippet.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Embed URL must start with https:// or http://.');
+  }
+  return {
+    embedUrl: parsed.toString().slice(0, 2000),
+    embedBaseOrigin: parsed.origin.slice(0, 300),
+  };
+}
+
+function mapCloudGameApiPublic(d: Record<string, unknown>): GameApiConfigPublic {
+  const apiKey = typeof d.apiKey === 'string' ? d.apiKey : '';
+  const secretKey = typeof d.secretKey === 'string' ? d.secretKey : '';
+  const embedUrl = typeof d.embedUrl === 'string' ? d.embedUrl : '';
+  const embedBaseOrigin = typeof d.embedBaseOrigin === 'string' ? d.embedBaseOrigin : '';
+  return {
+    providerName: typeof d.providerName === 'string' ? d.providerName : '',
+    baseUrl: typeof d.baseUrl === 'string' ? d.baseUrl : '',
+    agentCode: typeof d.agentCode === 'string' ? d.agentCode : '',
+    gameListEndpoint: typeof d.gameListEndpoint === 'string' && d.gameListEndpoint ? d.gameListEndpoint : '/games',
+    launchEndpoint: typeof d.launchEndpoint === 'string' && d.launchEndpoint ? d.launchEndpoint : '/games/launch',
+    currency: typeof d.currency === 'string' && d.currency ? d.currency : 'BDT',
+    language: typeof d.language === 'string' && d.language ? d.language : 'en',
+    apiKeyConfigured: apiKey.length > 0,
+    apiKeyLast4: apiKey.length >= 4 ? apiKey.slice(-4) : apiKey,
+    secretKeyConfigured: secretKey.length > 0,
+    secretKeyLast4: secretKey.length >= 4 ? secretKey.slice(-4) : secretKey,
+    embedConfigured: embedUrl.length > 0,
+    embedBaseOrigin,
+    lastSyncedAt: typeof d.lastSyncedAt === 'string' && d.lastSyncedAt ? d.lastSyncedAt : null,
+    lastSyncCount: typeof d.lastSyncCount === 'number' ? d.lastSyncCount : 0,
+    lastSyncError: null,
+  };
+}
+
+export async function loadCloudGameApiConfig(): Promise<GameApiConfigPublic> {
+  try {
+    const snap = await getDoc(doc(db, 'admin_secrets', 'game_api'));
+    return mapCloudGameApiPublic(snap.exists() ? (snap.data() as Record<string, unknown>) : {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'admin_secrets/game_api');
+  }
+}
+
+export async function saveCloudGameApiConfig(patch: {
+  providerName?: string;
+  apiKey?: string;
+  secretKey?: string;
+  embedInput?: string;
+  clearApiKey?: boolean;
+  clearSecretKey?: boolean;
+  clearEmbed?: boolean;
+  baseUrl?: string;
+  agentCode?: string;
+  gameListEndpoint?: string;
+  launchEndpoint?: string;
+  currency?: string;
+  language?: string;
+}): Promise<GameApiConfigPublic> {
+  const ref = doc(db, 'admin_secrets', 'game_api');
+  const existingSnap = await getDoc(ref).catch((error) => {
+    handleFirestoreError(error, OperationType.GET, 'admin_secrets/game_api');
+  });
+  const cur = existingSnap.exists() ? (existingSnap.data() as Record<string, unknown>) : {};
+
+  let nextEmbedUrl = typeof cur.embedUrl === 'string' ? cur.embedUrl : '';
+  let nextEmbedOrigin = typeof cur.embedBaseOrigin === 'string' ? cur.embedBaseOrigin : '';
+  if (patch.clearEmbed) {
+    nextEmbedUrl = '';
+    nextEmbedOrigin = '';
+  } else if (patch.embedInput && patch.embedInput.trim()) {
+    const parsed = extractEmbedUrlAndOrigin(patch.embedInput);
+    nextEmbedUrl = parsed.embedUrl;
+    nextEmbedOrigin = parsed.embedBaseOrigin;
+  }
+
+  const nextApiKey = patch.clearApiKey
+    ? ''
+    : patch.apiKey && patch.apiKey.trim()
+      ? MAX_STR(patch.apiKey, 512)
+      : typeof cur.apiKey === 'string'
+        ? cur.apiKey
+        : '';
+
+  const nextSecretKey = patch.clearSecretKey
+    ? ''
+    : patch.secretKey && patch.secretKey.trim()
+      ? MAX_STR(patch.secretKey, 512)
+      : typeof cur.secretKey === 'string'
+        ? cur.secretKey
+        : '';
+
+  const payload = {
+    providerName: MAX_STR(patch.providerName ?? cur.providerName ?? '', 120),
+    apiKey: nextApiKey,
+    secretKey: nextSecretKey,
+    embedUrl: nextEmbedUrl,
+    embedBaseOrigin: nextEmbedOrigin,
+    baseUrl: MAX_STR(patch.baseUrl ?? cur.baseUrl ?? '', 500),
+    agentCode: MAX_STR(patch.agentCode ?? cur.agentCode ?? '', 120),
+    gameListEndpoint: MAX_STR(patch.gameListEndpoint ?? cur.gameListEndpoint ?? '/games', 200) || '/games',
+    launchEndpoint: MAX_STR(patch.launchEndpoint ?? cur.launchEndpoint ?? '/games/launch', 200) || '/games/launch',
+    currency: MAX_STR(patch.currency ?? cur.currency ?? 'BDT', 16) || 'BDT',
+    language: MAX_STR(patch.language ?? cur.language ?? 'en', 16) || 'en',
+    lastSyncedAt: typeof cur.lastSyncedAt === 'string' ? cur.lastSyncedAt : '',
+    lastSyncCount: typeof cur.lastSyncCount === 'number' ? Math.max(0, Math.round(cur.lastSyncCount)) : 0,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+    await bumpPublicDataVersion({ gameApiReady: Boolean(nextApiKey || nextEmbedUrl) });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'admin_secrets/game_api');
+  }
+
+  return mapCloudGameApiPublic(payload);
+}
+
+export async function testCloudGameApiConnection(): Promise<{ ok: boolean; message: string }> {
+  const snap = await getDoc(doc(db, 'admin_secrets', 'game_api'));
+  if (!snap.exists()) {
+    throw new Error('Save your API Key or Embed URL first.');
+  }
+  const d = snap.data();
+  const hasKey = Boolean(d.apiKey);
+  const hasEmbed = Boolean(d.embedUrl);
+  if (!hasKey && !hasEmbed) {
+    throw new Error('Save your API Key or Embed URL first.');
+  }
+  const parts: string[] = [];
+  if (hasKey) parts.push('API Key saved securely (admin-only)');
+  if (hasEmbed) parts.push(`Embed origin ready (${String(d.embedBaseOrigin || 'configured')})`);
+  return {
+    ok: true,
+    message: `${parts.join(' · ')}. Use "Quick Import Games" or "Games → Add Game" to publish games live to players.`,
+  };
+}
+
+export async function quickImportCloudGames(input: {
+  gameCodes: string;
+  providerName: string;
+  category: GameItem['category'];
+}): Promise<{ added: number; skipped: number; total: number; config: GameApiConfigPublic }> {
+  const codes = input.gameCodes
+    .split(/[\n,]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (codes.length === 0) {
+    throw new Error('Enter at least one game code (e.g. super-ace).');
+  }
+
+  const [existingSnap, apiSnap] = await Promise.all([
+    getDocs(query(collection(db, 'games'), limit(300))),
+    getDoc(doc(db, 'admin_secrets', 'game_api')).catch(() => null),
+  ]);
+
+  const existingCodes = new Set(
+    existingSnap.docs.map((d) => String(d.data().gameCode || '').toLowerCase())
+  );
+  const apiData = apiSnap?.exists() ? (apiSnap.data() as Record<string, unknown>) : {};
+  const embedTemplate = typeof apiData.embedUrl === 'string' ? apiData.embedUrl : '';
+  const provider = MAX_STR(input.providerName || apiData.providerName || 'Provider', 120) || 'Provider';
+  const category = ['slots', 'live', 'sports', 'esports', 'poker', 'fish', 'lottery'].includes(input.category)
+    ? input.category
+    : 'slots';
+
+  const batch = writeBatch(db);
+  let added = 0;
+  let skipped = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const code of codes.slice(0, 100)) {
+    if (existingCodes.has(code.toLowerCase())) {
+      skipped += 1;
+      continue;
+    }
+    const id = makeId('gm');
+    const title = code
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+      .trim() || code;
+    let directLaunchUrl = '';
+    if (embedTemplate) {
+      if (embedTemplate.includes('{game}')) {
+        directLaunchUrl = embedTemplate.replace('{game}', encodeURIComponent(code));
+      } else if (embedTemplate.includes('{code}')) {
+        directLaunchUrl = embedTemplate.replace('{code}', encodeURIComponent(code));
+      } else {
+        directLaunchUrl = embedTemplate;
+      }
+    }
+    batch.set(doc(db, 'games', id), {
+      id,
+      gameCode: MAX_STR(code, 128),
+      title: MAX_STR(title, 160),
+      provider,
+      category,
+      thumbnailUrl: '',
+      directLaunchUrl: MAX_STR(directLaunchUrl, 1000),
+      isHot: true,
+      active: true,
+      source: 'api',
+      createdAt: nowIso,
+    });
+    existingCodes.add(code.toLowerCase());
+    added += 1;
+  }
+
+  if (added > 0) {
+    await batch.commit();
+  }
+
+  const nextLastSyncedAt = nowIso;
+  const updatedApiPayload = {
+    providerName: MAX_STR(apiData.providerName ?? '', 120),
+    apiKey: MAX_STR(apiData.apiKey ?? '', 512),
+    secretKey: MAX_STR(apiData.secretKey ?? '', 512),
+    embedUrl: MAX_STR(apiData.embedUrl ?? '', 2000),
+    embedBaseOrigin: MAX_STR(apiData.embedBaseOrigin ?? '', 300),
+    baseUrl: MAX_STR(apiData.baseUrl ?? '', 500),
+    agentCode: MAX_STR(apiData.agentCode ?? '', 120),
+    gameListEndpoint: MAX_STR(apiData.gameListEndpoint ?? '/games', 200) || '/games',
+    launchEndpoint: MAX_STR(apiData.launchEndpoint ?? '/games/launch', 200) || '/games/launch',
+    currency: MAX_STR(apiData.currency ?? 'BDT', 16) || 'BDT',
+    language: MAX_STR(apiData.language ?? 'en', 16) || 'en',
+    lastSyncedAt: nextLastSyncedAt,
+    lastSyncCount: added,
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'admin_secrets', 'game_api'), updatedApiPayload);
+  await bumpPublicDataVersion({ gameApiReady: true });
+
+  return {
+    added,
+    skipped,
+    total: existingSnap.size + added,
+    config: mapCloudGameApiPublic(updatedApiPayload),
   };
 }

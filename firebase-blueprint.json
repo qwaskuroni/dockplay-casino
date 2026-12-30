@@ -193,6 +193,28 @@
         "active": { "type": "boolean" }
       },
       "required": ["uid", "active"]
+    },
+    "AdminGameApiConfig": {
+      "title": "Admin Game API Configuration",
+      "description": "Strictly admin-only game provider API key, embed URL, and REST settings.",
+      "type": "object",
+      "properties": {
+        "providerName": { "type": "string", "maxLength": 120 },
+        "apiKey": { "type": "string", "maxLength": 512 },
+        "secretKey": { "type": "string", "maxLength": 512 },
+        "embedUrl": { "type": "string", "maxLength": 2000 },
+        "embedBaseOrigin": { "type": "string", "maxLength": 300 },
+        "baseUrl": { "type": "string", "maxLength": 500 },
+        "agentCode": { "type": "string", "maxLength": 120 },
+        "gameListEndpoint": { "type": "string", "maxLength": 200 },
+        "launchEndpoint": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "maxLength": 16 },
+        "language": { "type": "string", "maxLength": 16 },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "lastSyncCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
     }
   },
   "firestore": {
@@ -231,6 +253,10 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Trusted admin UID registry."
+    },
+    "/admin_secrets/{docId}": {
+      "schema": { "$ref": "#/entities/AdminGameApiConfig" },
+      "description": "Strictly admin-only secrets document (docId = game_api)."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },

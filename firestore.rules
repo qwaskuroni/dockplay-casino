@@ -183,6 +183,25 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAdminGameApi(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['providerName', 'apiKey', 'secretKey', 'embedUrl', 'embedBaseOrigin', 'baseUrl', 'agentCode', 'gameListEndpoint', 'launchEndpoint', 'currency', 'language', 'lastSyncedAt', 'lastSyncCount', 'updatedAt'])
+        && isOptString(data, 'providerName', 120)
+        && isOptString(data, 'apiKey', 512)
+        && isOptString(data, 'secretKey', 512)
+        && isOptString(data, 'embedUrl', 2000)
+        && isOptString(data, 'embedBaseOrigin', 300)
+        && isOptString(data, 'baseUrl', 500)
+        && isOptString(data, 'agentCode', 120)
+        && isOptString(data, 'gameListEndpoint', 200)
+        && isOptString(data, 'launchEndpoint', 200)
+        && isOptString(data, 'currency', 16)
+        && isOptString(data, 'language', 16)
+        && isOptString(data, 'lastSyncedAt', 64)
+        && (!('lastSyncCount' in data) || (data.lastSyncCount is int && data.lastSyncCount >= 0))
+        && data.updatedAt == request.time;
+    }
+
     // ---------- Connection Probe (startup check) ----------
     match /test/connection {
       allow get: if true;
@@ -198,6 +217,13 @@ service cloud.firestore {
     match /admin_access/{docId} {
       allow get: if isValidId(docId) && docId == 'check' && isAdmin();
       allow list, create, update, delete: if false;
+    }
+
+    // ---------- Strictly Admin-Only Game API Settings ----------
+    match /admin_secrets/{docId} {
+      allow get: if isValidId(docId) && docId == 'game_api' && isAdmin();
+      allow create, update: if isValidId(docId) && docId == 'game_api' && isAdmin() && isValidAdminGameApi(incoming());
+      allow list, delete: if false;
     }
 
     // ---------- Admin Transaction Overview (collectionGroup) ----------
