@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import type { RewardConfig, SignInDayConfig } from '../../types';
 import { apiRequest, formatMoney } from '../../lib/api';
+import { loadCloudRewardsConfig, saveCloudRewardsConfig } from '../../lib/firebaseAdmin';
 
 type RewardsTab = 'bonus' | 'signin' | 'rescue' | 'milestones' | 'promo';
 
 interface AdminRewardsSectionProps {
   token: string;
   currencySymbol: string;
+  isCloudMode?: boolean;
   onRefreshParent: () => void;
 }
 
@@ -34,7 +36,7 @@ const EMPTY_CONFIG: RewardConfig = {
   promoCodes: [],
 };
 
-export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: AdminRewardsSectionProps) {
+export function AdminRewardsSection({ token, currencySymbol, isCloudMode = false, onRefreshParent }: AdminRewardsSectionProps) {
   const [tab, setTab] = useState<RewardsTab>('bonus');
   const [config, setConfig] = useState<RewardConfig>(EMPTY_CONFIG);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -85,10 +87,14 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
   };
 
   useEffect(() => {
+    if (isCloudMode) {
+      loadCloudRewardsConfig().then(hydrate).catch(() => {});
+      return;
+    }
     apiRequest<{ rewards: RewardConfig }>('/api/admin/rewards', { token })
       .then((res) => hydrate(res.rewards))
       .catch(() => {});
-  }, [token]);
+  }, [token, isCloudMode]);
 
   async function runAction(fn: () => Promise<{ rewards: RewardConfig }>, okMsg: string) {
     setNotice(null);
@@ -102,23 +108,39 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
     }
   }
 
+  async function updateCloud(mutator: (prev: RewardConfig) => RewardConfig): Promise<{ rewards: RewardConfig }> {
+    const next = mutator(config);
+    await saveCloudRewardsConfig(next);
+    return { rewards: next };
+  }
+
   function addBonusRule(e: FormEvent) {
     e.preventDefault();
+    const payload = {
+      title: bTitle,
+      badgeLabel: bBadge,
+      description: bDesc,
+      minDeposit: Number(bMinDep || 0),
+      minBet: Number(bMinBet || 0),
+      bonusAmount: Number(bAmount || 0),
+      expiresAt: bExpiry,
+    };
     runAction(
       () =>
-        apiRequest('/api/admin/rewards/bonus', {
-          method: 'POST',
-          token,
-          body: {
-            title: bTitle,
-            badgeLabel: bBadge,
-            description: bDesc,
-            minDeposit: Number(bMinDep || 0),
-            minBet: Number(bMinBet || 0),
-            bonusAmount: Number(bAmount || 0),
-            expiresAt: bExpiry,
-          },
-        }),
+        isCloudMode
+          ? updateCloud((prev) => ({
+              ...prev,
+              bonusRules: [
+                ...prev.bonusRules,
+                {
+                  id: `bonus-${Date.now().toString(36)}`,
+                  ...payload,
+                  active: true,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            }))
+          : apiRequest('/api/admin/rewards/bonus', { method: 'POST', token, body: payload }),
       'Bonus offer published!'
     ).then(() => {
       setBTitle('');
@@ -132,39 +154,48 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
 
   function saveSignIn(e: FormEvent) {
     e.preventDefault();
+    const signInPlan = {
+      enabled: siEnabled,
+      title: siTitle,
+      minDeposit: Number(siMinDep || 0),
+      minBet: Number(siMinBet || 0),
+      rules: siRules,
+      days: siDays,
+    };
     runAction(
       () =>
-        apiRequest('/api/admin/rewards/signin', {
-          method: 'PUT',
-          token,
-          body: {
-            enabled: siEnabled,
-            title: siTitle,
-            minDeposit: Number(siMinDep || 0),
-            minBet: Number(siMinBet || 0),
-            rules: siRules,
-            days: siDays,
-          },
-        }),
+        isCloudMode
+          ? updateCloud((prev) => ({ ...prev, signInPlan }))
+          : apiRequest('/api/admin/rewards/signin', { method: 'PUT', token, body: signInPlan }),
       'Daily Check-In plan saved!'
     );
   }
 
   function addRescue(e: FormEvent) {
     e.preventDefault();
+    const payload = {
+      title: rTitle,
+      gameType: rGameType,
+      minLoss: Number(rMinLoss || 0),
+      cashbackPercent: Number(rPct || 0),
+      voucherLabel: rVoucher,
+    };
     runAction(
       () =>
-        apiRequest('/api/admin/rewards/rescue', {
-          method: 'POST',
-          token,
-          body: {
-            title: rTitle,
-            gameType: rGameType,
-            minLoss: Number(rMinLoss || 0),
-            cashbackPercent: Number(rPct || 0),
-            voucherLabel: rVoucher,
-          },
-        }),
+        isCloudMode
+          ? updateCloud((prev) => ({
+              ...prev,
+              rescueRules: [
+                ...prev.rescueRules,
+                {
+                  id: `rescue-${Date.now().toString(36)}`,
+                  ...payload,
+                  active: true,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            }))
+          : apiRequest('/api/admin/rewards/rescue', { method: 'POST', token, body: payload }),
       'Rescue fund rule added!'
     ).then(() => {
       setRTitle('');
@@ -174,13 +205,23 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
 
   function addMilestone(e: FormEvent) {
     e.preventDefault();
+    const payload = { requiredReferrals: Number(mCount), bonusAmount: Number(mBonus) };
     runAction(
       () =>
-        apiRequest('/api/admin/rewards/milestones', {
-          method: 'POST',
-          token,
-          body: { requiredReferrals: Number(mCount), bonusAmount: Number(mBonus) },
-        }),
+        isCloudMode
+          ? updateCloud((prev) => ({
+              ...prev,
+              referralMilestones: [
+                ...prev.referralMilestones,
+                {
+                  id: `ms-${Date.now().toString(36)}`,
+                  ...payload,
+                  active: true,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            }))
+          : apiRequest('/api/admin/rewards/milestones', { method: 'POST', token, body: payload }),
       'Referral milestone added!'
     ).then(() => {
       setMCount('');
@@ -190,19 +231,30 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
 
   function addPromoCode(e: FormEvent) {
     e.preventDefault();
+    const payload = {
+      code: pCode.trim().toUpperCase(),
+      bonusAmount: Number(pBonus),
+      maxUses: Number(pMax || 100),
+      expiresAt: pExpiry,
+      isPublic: pPublic,
+    };
     runAction(
       () =>
-        apiRequest('/api/admin/rewards/promo-codes', {
-          method: 'POST',
-          token,
-          body: {
-            code: pCode,
-            bonusAmount: Number(pBonus),
-            maxUses: Number(pMax || 100),
-            expiresAt: pExpiry,
-            isPublic: pPublic,
-          },
-        }),
+        isCloudMode
+          ? updateCloud((prev) => ({
+              ...prev,
+              promoCodes: [
+                ...prev.promoCodes,
+                {
+                  id: `promo-${Date.now().toString(36)}`,
+                  ...payload,
+                  usedCount: 0,
+                  active: true,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            }))
+          : apiRequest('/api/admin/rewards/promo-codes', { method: 'POST', token, body: payload }),
       'Promo code created!'
     ).then(() => {
       setPCode('');
@@ -385,7 +437,15 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                       type="button"
                       onClick={() =>
                         runAction(
-                          () => apiRequest(`/api/admin/rewards/bonus/${r.id}`, { method: 'PATCH', token, body: { active: !r.active } }),
+                          () =>
+                            isCloudMode
+                              ? updateCloud((prev) => ({
+                                  ...prev,
+                                  bonusRules: prev.bonusRules.map((x) =>
+                                    x.id === r.id ? { ...x, active: !r.active } : x
+                                  ),
+                                }))
+                              : apiRequest(`/api/admin/rewards/bonus/${r.id}`, { method: 'PATCH', token, body: { active: !r.active } }),
                           'Status updated.'
                         )
                       }
@@ -399,7 +459,13 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                       type="button"
                       onClick={() =>
                         runAction(
-                          () => apiRequest(`/api/admin/rewards/bonus/${r.id}`, { method: 'DELETE', token }),
+                          () =>
+                            isCloudMode
+                              ? updateCloud((prev) => ({
+                                  ...prev,
+                                  bonusRules: prev.bonusRules.filter((x) => x.id !== r.id),
+                                }))
+                              : apiRequest(`/api/admin/rewards/bonus/${r.id}`, { method: 'DELETE', token }),
                           'Bonus rule deleted.'
                         )
                       }
@@ -582,7 +648,13 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                   type="button"
                   onClick={() =>
                     runAction(
-                      () => apiRequest(`/api/admin/rewards/rescue/${r.id}`, { method: 'DELETE', token }),
+                      () =>
+                        isCloudMode
+                          ? updateCloud((prev) => ({
+                              ...prev,
+                              rescueRules: prev.rescueRules.filter((x) => x.id !== r.id),
+                            }))
+                          : apiRequest(`/api/admin/rewards/rescue/${r.id}`, { method: 'DELETE', token }),
                       'Rescue rule deleted.'
                     )
                   }
@@ -648,7 +720,13 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                   type="button"
                   onClick={() =>
                     runAction(
-                      () => apiRequest(`/api/admin/rewards/milestones/${m.id}`, { method: 'DELETE', token }),
+                      () =>
+                        isCloudMode
+                          ? updateCloud((prev) => ({
+                              ...prev,
+                              referralMilestones: prev.referralMilestones.filter((x) => x.id !== m.id),
+                            }))
+                          : apiRequest(`/api/admin/rewards/milestones/${m.id}`, { method: 'DELETE', token }),
                       'Milestone deleted.'
                     )
                   }
@@ -740,7 +818,15 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                     type="button"
                     onClick={() =>
                       runAction(
-                        () => apiRequest(`/api/admin/rewards/promo-codes/${p.id}`, { method: 'PATCH', token, body: { active: !p.active } }),
+                        () =>
+                          isCloudMode
+                            ? updateCloud((prev) => ({
+                                ...prev,
+                                promoCodes: prev.promoCodes.map((x) =>
+                                  x.id === p.id ? { ...x, active: !p.active } : x
+                                ),
+                              }))
+                            : apiRequest(`/api/admin/rewards/promo-codes/${p.id}`, { method: 'PATCH', token, body: { active: !p.active } }),
                         'Promo status updated.'
                       )
                     }
@@ -754,7 +840,13 @@ export function AdminRewardsSection({ token, currencySymbol, onRefreshParent }: 
                     type="button"
                     onClick={() =>
                       runAction(
-                        () => apiRequest(`/api/admin/rewards/promo-codes/${p.id}`, { method: 'DELETE', token }),
+                        () =>
+                          isCloudMode
+                            ? updateCloud((prev) => ({
+                                ...prev,
+                                promoCodes: prev.promoCodes.filter((x) => x.id !== p.id),
+                              }))
+                            : apiRequest(`/api/admin/rewards/promo-codes/${p.id}`, { method: 'DELETE', token }),
                         'Promo code deleted.'
                       )
                     }

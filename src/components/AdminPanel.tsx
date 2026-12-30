@@ -359,7 +359,7 @@ export function AdminPanel({
           )}
 
           {section === 'api' && <AdminApiSection token={token} onRefreshParent={refreshAll} />}
-          {section === 'games' && <AdminGamesSection token={token} onRefreshParent={refreshAll} />}
+          {section === 'games' && <AdminGamesSection token={token} isCloudMode={isCloudMode} onRefreshParent={refreshAll} />}
 
           {section === 'players' && (
             <div className="space-y-4">
@@ -548,23 +548,24 @@ export function AdminPanel({
           )}
 
           {section === 'payments' && (
-            <AdminContentSection token={token} mode="payments" onRefreshParent={refreshAll} />
+            <AdminContentSection token={token} mode="payments" isCloudMode={isCloudMode} onRefreshParent={refreshAll} />
           )}
           {section === 'rewards' && (
             <AdminRewardsSection
               token={token}
               currencySymbol={currencySymbol}
+              isCloudMode={isCloudMode}
               onRefreshParent={refreshAll}
             />
           )}
           {section === 'content' && (
-            <AdminContentSection token={token} mode="content" onRefreshParent={refreshAll} />
+            <AdminContentSection token={token} mode="content" isCloudMode={isCloudMode} onRefreshParent={refreshAll} />
           )}
           {section === 'cloud' && (
-            <AdminCloudSection token={token} onRefreshParent={refreshAll} />
+            <AdminCloudSection token={token} isCloudMode={isCloudMode} onRefreshParent={refreshAll} />
           )}
           {section === 'settings' && (
-            <AdminContentSection token={token} mode="settings" onRefreshParent={refreshAll} />
+            <AdminContentSection token={token} mode="settings" isCloudMode={isCloudMode} onRefreshParent={refreshAll} />
           )}
         </main>
       </div>

@@ -13,6 +13,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { deleteCloudGame, loadCloudGames, saveCloudGame } from '../../lib/firebaseAdmin';
 import type { GameApiConfigPublic, GameItem } from '../../types';
 
 interface AdminApiSectionProps {
@@ -567,10 +568,11 @@ export function AdminApiSection({ token, onRefreshParent }: AdminApiSectionProps
 
 interface AdminGamesSectionProps {
   token: string;
+  isCloudMode?: boolean;
   onRefreshParent: () => void;
 }
 
-export function AdminGamesSection({ token, onRefreshParent }: AdminGamesSectionProps) {
+export function AdminGamesSection({ token, isCloudMode = false, onRefreshParent }: AdminGamesSectionProps) {
   const [games, setGames] = useState<GameItem[]>([]);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -584,23 +586,41 @@ export function AdminGamesSection({ token, onRefreshParent }: AdminGamesSectionP
   const [notice, setNotice] = useState('');
 
   async function loadGames() {
+    if (isCloudMode) {
+      setGames(await loadCloudGames());
+      return;
+    }
     const res = await apiRequest<{ games: GameItem[] }>('/api/admin/games', { token });
     setGames(res.games);
   }
 
   useEffect(() => {
     loadGames().catch(() => {});
-  }, [token]);
+  }, [token, isCloudMode]);
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
     setNotice('');
     try {
-      await apiRequest('/api/admin/games', {
-        method: 'POST',
-        token,
-        body: { title, gameCode, provider, category, thumbnailUrl, directLaunchUrl, isHot },
-      });
+      if (isCloudMode) {
+        await saveCloudGame({
+          title,
+          gameCode,
+          provider: provider || 'Provider',
+          category,
+          thumbnailUrl,
+          directLaunchUrl,
+          isHot,
+          active: true,
+          source: 'manual',
+        });
+      } else {
+        await apiRequest('/api/admin/games', {
+          method: 'POST',
+          token,
+          body: { title, gameCode, provider, category, thumbnailUrl, directLaunchUrl, isHot },
+        });
+      }
       setTitle('');
       setGameCode('');
       setProvider('');
@@ -615,17 +635,25 @@ export function AdminGamesSection({ token, onRefreshParent }: AdminGamesSectionP
   }
 
   async function toggleFlag(game: GameItem, field: 'active' | 'isHot') {
-    await apiRequest(`/api/admin/games/${game.id}`, {
-      method: 'PATCH',
-      token,
-      body: { [field]: !game[field] },
-    });
+    if (isCloudMode) {
+      await saveCloudGame({ ...game, [field]: !game[field] });
+    } else {
+      await apiRequest(`/api/admin/games/${game.id}`, {
+        method: 'PATCH',
+        token,
+        body: { [field]: !game[field] },
+      });
+    }
     await loadGames();
     onRefreshParent();
   }
 
   async function deleteGame(id: string) {
-    await apiRequest(`/api/admin/games/${id}`, { method: 'DELETE', token });
+    if (isCloudMode) {
+      await deleteCloudGame(id);
+    } else {
+      await apiRequest(`/api/admin/games/${id}`, { method: 'DELETE', token });
+    }
     await loadGames();
     onRefreshParent();
   }

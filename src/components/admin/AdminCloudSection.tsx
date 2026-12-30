@@ -24,13 +24,16 @@ import {
   signOutFirebase,
   type CloudPublishBundle,
 } from '../../lib/firebaseStore';
+import { getCloudCounts } from '../../lib/firebaseAdmin';
+import { ApiError } from '../../lib/api';
 
 interface AdminCloudSectionProps {
   token: string;
+  isCloudMode?: boolean;
   onRefreshParent: () => void;
 }
 
-export function AdminCloudSection({ token, onRefreshParent }: AdminCloudSectionProps) {
+export function AdminCloudSection({ token, isCloudMode = false, onRefreshParent }: AdminCloudSectionProps) {
   const [fbUser, setFbUser] = useState<User | null>(auth.currentUser);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,13 +85,24 @@ export function AdminCloudSection({ token, onRefreshParent }: AdminCloudSectionP
     }
     setBusy(true);
     try {
-      const bundle = await apiRequest<CloudPublishBundle>('/api/admin/cloud-export', { token });
-      const res = await publishFullSiteToFirestore(bundle);
-      setLastSync({
-        ...res,
-        at: new Date().toLocaleTimeString(),
-      });
-      setMessage('All live site data, games, banners, VIP levels, payment methods, and rewards rules are now published to Firebase Firestore.');
+      if (!isCloudMode) {
+        try {
+          const bundle = await apiRequest<CloudPublishBundle>('/api/admin/cloud-export', { token });
+          const res = await publishFullSiteToFirestore(bundle);
+          setLastSync({ ...res, at: new Date().toLocaleTimeString() });
+          setMessage('All server data, games, banners, VIP levels, payment methods, and rewards rules are now synced to Firebase Firestore.');
+          onRefreshParent();
+          return;
+        } catch (apiErr) {
+          if (!(apiErr instanceof ApiError && apiErr.status === 404)) {
+            throw apiErr;
+          }
+        }
+      }
+      // Cloud/Netlify direct mode: bump live dataVersion and verify all collections in Firestore
+      const counts = await getCloudCounts();
+      setLastSync({ ...counts, at: new Date().toLocaleTimeString() });
+      setMessage('Live Firebase database is already synced and published to all Netlify visitors! Every change you make in Admin Panel saves directly to Firebase.');
       onRefreshParent();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to publish data to Firebase.');

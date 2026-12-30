@@ -1,6 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import {
+  bumpPublicDataVersion,
+  deleteCloudDoc,
+  loadCloudContent,
+  saveCloudBanner,
+  saveCloudMission,
+  saveCloudPaymentMethod,
+  saveCloudPromotion,
+  saveCloudVipLevel,
+} from '../../lib/firebaseAdmin';
 import type {
   BannerItem,
   MissionItem,
@@ -25,10 +35,11 @@ interface ContentData {
 interface AdminContentSectionProps {
   token: string;
   mode: 'content' | 'payments' | 'settings';
+  isCloudMode?: boolean;
   onRefreshParent: () => void;
 }
 
-export function AdminContentSection({ token, mode, onRefreshParent }: AdminContentSectionProps) {
+export function AdminContentSection({ token, mode, isCloudMode = false, onRefreshParent }: AdminContentSectionProps) {
   const [data, setData] = useState<ContentData | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -77,7 +88,9 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
   const [pmInstructions, setPmInstructions] = useState('');
 
   async function loadContent() {
-    const res = await apiRequest<ContentData>('/api/admin/content', { token });
+    const res = isCloudMode
+      ? await loadCloudContent()
+      : await apiRequest<ContentData>('/api/admin/content', { token });
     setData(res);
     setAnnouncement(res.announcement);
     setSiteName(res.settings.siteName);
@@ -92,7 +105,7 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
 
   useEffect(() => {
     loadContent().catch(() => {});
-  }, [token]);
+  }, [token, isCloudMode]);
 
   async function runAction(fn: () => Promise<unknown>, okText: string) {
     setNotice(null);
@@ -126,10 +139,8 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             runAction(async () => {
-              await apiRequest('/api/admin/payment-methods', {
-                method: 'POST',
-                token,
-                body: {
+              if (isCloudMode) {
+                await saveCloudPaymentMethod({
                   name: pmName,
                   type: pmType,
                   accountNumber: pmNumber,
@@ -137,8 +148,23 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
                   minAmount: Number(pmMin) || 100,
                   maxAmount: Number(pmMax) || 50000,
                   instructions: pmInstructions,
-                },
-              });
+                  active: true,
+                });
+              } else {
+                await apiRequest('/api/admin/payment-methods', {
+                  method: 'POST',
+                  token,
+                  body: {
+                    name: pmName,
+                    type: pmType,
+                    accountNumber: pmNumber,
+                    accountName: pmAccountName,
+                    minAmount: Number(pmMin) || 100,
+                    maxAmount: Number(pmMax) || 50000,
+                    instructions: pmInstructions,
+                  },
+                });
+              }
               setPmName('');
               setPmNumber('');
               setPmAccountName('');
@@ -220,7 +246,15 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
                 </div>
                 <button
                   type="button"
-                  onClick={() => runAction(() => apiRequest(`/api/admin/payment-methods/${pm.id}`, { method: 'DELETE', token }), 'Removed payment method.')}
+                  onClick={() =>
+                    runAction(
+                      () =>
+                        isCloudMode
+                          ? deleteCloudDoc('paymentMethods', pm.id)
+                          : apiRequest(`/api/admin/payment-methods/${pm.id}`, { method: 'DELETE', token }),
+                      'Removed payment method.'
+                    )
+                  }
                   className="text-slate-400 hover:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -249,11 +283,15 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             e.preventDefault();
             runAction(
               () =>
-                apiRequest('/api/admin/settings', {
-                  method: 'PUT',
-                  token,
-                  body: { siteName, currencySymbol, registrationOpen, maintenanceMode },
-                }),
+                isCloudMode
+                  ? bumpPublicDataVersion({
+                      settings: { siteName, currencySymbol, registrationOpen, maintenanceMode },
+                    })
+                  : apiRequest('/api/admin/settings', {
+                      method: 'PUT',
+                      token,
+                      body: { siteName, currencySymbol, registrationOpen, maintenanceMode },
+                    }),
               'Site settings updated.'
             );
           }}
@@ -308,11 +346,13 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             e.preventDefault();
             runAction(
               () =>
-                apiRequest('/api/admin/support', {
-                  method: 'PUT',
-                  token,
-                  body: { whatsapp, facebook, telegram, liveChat },
-                }),
+                isCloudMode
+                  ? bumpPublicDataVersion({ supportLinks: { whatsapp, facebook, telegram, liveChat } })
+                  : apiRequest('/api/admin/support', {
+                      method: 'PUT',
+                      token,
+                      body: { whatsapp, facebook, telegram, liveChat },
+                    }),
               'Support links saved.'
             );
           }}
@@ -353,6 +393,13 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (isCloudMode) {
+              setNotice({
+                kind: 'err',
+                text: 'Password change applies only to backend server logins. In Netlify cloud mode, admin login uses Google Sign-In.',
+              });
+              return;
+            }
             runAction(async () => {
               await apiRequest('/api/admin/password', {
                 method: 'POST',
@@ -404,7 +451,13 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          runAction(() => apiRequest('/api/admin/announcement', { method: 'PUT', token, body: { announcement } }), 'Announcement saved.');
+          runAction(
+            () =>
+              isCloudMode
+                ? bumpPublicDataVersion({ announcement })
+                : apiRequest('/api/admin/announcement', { method: 'PUT', token, body: { announcement } }),
+            'Announcement saved.'
+          );
         }}
         className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"
       >
@@ -429,11 +482,21 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
           onSubmit={(e) => {
             e.preventDefault();
             runAction(async () => {
-              await apiRequest('/api/admin/banners', {
-                method: 'POST',
-                token,
-                body: { title: bannerTitle, imageUrl: bannerImage, targetUrl: bannerTarget },
-              });
+              if (isCloudMode) {
+                await saveCloudBanner({
+                  title: bannerTitle || 'Banner',
+                  imageUrl: bannerImage,
+                  targetUrl: bannerTarget,
+                  order: (data?.banners.length || 0) + 1,
+                  active: true,
+                });
+              } else {
+                await apiRequest('/api/admin/banners', {
+                  method: 'POST',
+                  token,
+                  body: { title: bannerTitle, imageUrl: bannerImage, targetUrl: bannerTarget },
+                });
+              }
               setBannerTitle('');
               setBannerImage('');
               setBannerTarget('');
@@ -450,7 +513,7 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
           {data?.banners.map((b) => (
             <div key={b.id} className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-sm">
               <span className="truncate text-white">{b.title}</span>
-              <button type="button" onClick={() => runAction(() => apiRequest(`/api/admin/banners/${b.id}`, { method: 'DELETE', token }), 'Banner deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer">
+              <button type="button" onClick={() => runAction(() => isCloudMode ? deleteCloudDoc('banners', b.id) : apiRequest(`/api/admin/banners/${b.id}`, { method: 'DELETE', token }), 'Banner deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer">
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -465,11 +528,21 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
           onSubmit={(e) => {
             e.preventDefault();
             runAction(async () => {
-              await apiRequest('/api/admin/promotions', {
-                method: 'POST',
-                token,
-                body: { title: promoTitle, bonusLabel: promoBonus, description: promoDesc, imageUrl: promoImg },
-              });
+              if (isCloudMode) {
+                await saveCloudPromotion({
+                  title: promoTitle,
+                  bonusLabel: promoBonus,
+                  description: promoDesc,
+                  imageUrl: promoImg,
+                  active: true,
+                });
+              } else {
+                await apiRequest('/api/admin/promotions', {
+                  method: 'POST',
+                  token,
+                  body: { title: promoTitle, bonusLabel: promoBonus, description: promoDesc, imageUrl: promoImg },
+                });
+              }
               setPromoTitle('');
               setPromoBonus('');
               setPromoDesc('');
@@ -488,7 +561,7 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
           {data?.promotions.map((p) => (
             <div key={p.id} className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-sm">
               <span className="truncate text-white">{p.title} {p.bonusLabel && <span className="text-amber-300 ml-2 text-xs">{p.bonusLabel}</span>}</span>
-              <button type="button" onClick={() => runAction(() => apiRequest(`/api/admin/promotions/${p.id}`, { method: 'DELETE', token }), 'Promotion deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer">
+              <button type="button" onClick={() => runAction(() => isCloudMode ? deleteCloudDoc('promotions', p.id) : apiRequest(`/api/admin/promotions/${p.id}`, { method: 'DELETE', token }), 'Promotion deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer">
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -504,11 +577,21 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             onSubmit={(e) => {
               e.preventDefault();
               runAction(async () => {
-                await apiRequest('/api/admin/missions', {
-                  method: 'POST',
-                  token,
-                  body: { title: missionTitle, requirement: missionReq, rewardAmount: Number(missionReward) || 0 },
-                });
+                if (isCloudMode) {
+                  await saveCloudMission({
+                    title: missionTitle,
+                    requirement: missionReq,
+                    description: missionReq,
+                    rewardAmount: Number(missionReward) || 0,
+                    active: true,
+                  });
+                } else {
+                  await apiRequest('/api/admin/missions', {
+                    method: 'POST',
+                    token,
+                    body: { title: missionTitle, requirement: missionReq, rewardAmount: Number(missionReward) || 0 },
+                  });
+                }
                 setMissionTitle('');
                 setMissionReq('');
                 setMissionReward('');
@@ -527,7 +610,7 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             {data?.missions.map((m) => (
               <div key={m.id} className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-xs">
                 <span className="text-white">{m.title}</span>
-                <button type="button" onClick={() => runAction(() => apiRequest(`/api/admin/missions/${m.id}`, { method: 'DELETE', token }), 'Mission deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => runAction(() => isCloudMode ? deleteCloudDoc('missions', m.id) : apiRequest(`/api/admin/missions/${m.id}`, { method: 'DELETE', token }), 'Mission deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}
           </div>
@@ -539,16 +622,25 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             onSubmit={(e) => {
               e.preventDefault();
               runAction(async () => {
-                await apiRequest('/api/admin/vip', {
-                  method: 'POST',
-                  token,
-                  body: {
+                if (isCloudMode) {
+                  await saveCloudVipLevel({
                     levelName: vipName,
                     minTurnover: Number(vipTurnover) || 0,
                     rebatePercent: Number(vipRebate) || 0,
                     upgradeBonus: Number(vipBonus) || 0,
-                  },
-                });
+                  });
+                } else {
+                  await apiRequest('/api/admin/vip', {
+                    method: 'POST',
+                    token,
+                    body: {
+                      levelName: vipName,
+                      minTurnover: Number(vipTurnover) || 0,
+                      rebatePercent: Number(vipRebate) || 0,
+                      upgradeBonus: Number(vipBonus) || 0,
+                    },
+                  });
+                }
                 setVipName('');
                 setVipTurnover('');
                 setVipRebate('');
@@ -569,7 +661,7 @@ export function AdminContentSection({ token, mode, onRefreshParent }: AdminConte
             {data?.vipLevels.map((v) => (
               <div key={v.id} className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-xs">
                 <span className="text-white">{v.levelName} · {v.rebatePercent}% rebate</span>
-                <button type="button" onClick={() => runAction(() => apiRequest(`/api/admin/vip/${v.id}`, { method: 'DELETE', token }), 'VIP tier deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => runAction(() => isCloudMode ? deleteCloudDoc('vipLevels', v.id) : apiRequest(`/api/admin/vip/${v.id}`, { method: 'DELETE', token }), 'VIP tier deleted.')} className="text-slate-400 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}
           </div>

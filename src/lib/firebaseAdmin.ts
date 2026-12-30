@@ -20,9 +20,11 @@ import type {
   MissionItem,
   PaymentMethodItem,
   PromotionItem,
+  RewardConfig,
   SiteSettings,
   SupportLinks,
   TransactionItem,
+  VipLevelItem,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
@@ -257,11 +259,66 @@ export async function loadCloudGames(): Promise<GameItem[]> {
   }
 }
 
+export async function loadCloudContent(): Promise<{
+  settings: SiteSettings;
+  announcement: string;
+  supportLinks: SupportLinks;
+  banners: BannerItem[];
+  promotions: PromotionItem[];
+  missions: MissionItem[];
+  vipLevels: VipLevelItem[];
+  paymentMethods: PaymentMethodItem[];
+}> {
+  try {
+    const [cfgSnap, bSnap, pSnap, mSnap, vSnap, paySnap] = await Promise.all([
+      getDoc(doc(db, 'public_site', 'config')),
+      getDocs(query(collection(db, 'banners'), limit(50))),
+      getDocs(query(collection(db, 'promotions'), limit(50))),
+      getDocs(query(collection(db, 'missions'), limit(50))),
+      getDocs(query(collection(db, 'vipLevels'), limit(50))),
+      getDocs(query(collection(db, 'paymentMethods'), limit(50))),
+    ]);
+    const cfg = cfgSnap.exists() ? cfgSnap.data() : {};
+    return {
+      settings: {
+        siteName: String(cfg.siteName || 'dockplay'),
+        currencySymbol: String(cfg.currencySymbol || '৳'),
+        defaultLanguage: cfg.defaultLanguage === 'bn' ? 'bn' : 'en',
+        registrationOpen: cfg.registrationOpen !== false,
+        maintenanceMode: Boolean(cfg.maintenanceMode),
+      },
+      announcement: String(cfg.announcement || ''),
+      supportLinks: {
+        whatsapp: String(cfg.whatsapp || ''),
+        facebook: String(cfg.facebook || ''),
+        telegram: String(cfg.telegram || ''),
+        liveChat: String(cfg.liveChat || ''),
+      },
+      banners: bSnap.docs.map((d) => d.data() as BannerItem).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+      promotions: pSnap.docs.map((d) => d.data() as PromotionItem),
+      missions: mSnap.docs.map((d) => d.data() as MissionItem),
+      vipLevels: vSnap.docs.map((d) => d.data() as VipLevelItem).sort((a, b) => (a.minTurnover ?? 0) - (b.minTurnover ?? 0)),
+      paymentMethods: paySnap.docs.map((d) => d.data() as PaymentMethodItem),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'public_site/config');
+  }
+}
+
+export async function deleteCloudDoc(colName: string, id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, colName, id));
+    await bumpPublicDataVersion();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${colName}/${id}`);
+  }
+}
+
 export async function saveCloudBanner(b: Omit<BannerItem, 'id' | 'createdAt'>): Promise<void> {
   const id = makeId('banner');
   await setDoc(doc(db, 'banners', id), {
     id,
-    title: MAX_STR(b.title, 160),
+    title: MAX_STR(b.title || 'Banner', 160),
     imageUrl: MAX_STR(b.imageUrl, 1000),
     targetUrl: MAX_STR(b.targetUrl, 1000),
     order: Math.round(Number(b.order || 0)),
@@ -299,6 +356,19 @@ export async function saveCloudMission(m: Omit<MissionItem, 'id' | 'createdAt'>)
   await bumpPublicDataVersion();
 }
 
+export async function saveCloudVipLevel(v: Omit<VipLevelItem, 'id' | 'createdAt'>): Promise<void> {
+  const id = makeId('vip');
+  await setDoc(doc(db, 'vipLevels', id), {
+    id,
+    levelName: MAX_STR(v.levelName, 64),
+    minTurnover: Math.max(0, Number(v.minTurnover || 0)),
+    rebatePercent: Math.min(100, Math.max(0, Number(v.rebatePercent || 0))),
+    upgradeBonus: Math.max(0, Number(v.upgradeBonus || 0)),
+    createdAt: new Date().toISOString(),
+  });
+  await bumpPublicDataVersion();
+}
+
 export async function saveCloudPaymentMethod(pm: Omit<PaymentMethodItem, 'id' | 'createdAt'>): Promise<void> {
   const id = makeId('pay');
   await setDoc(doc(db, 'paymentMethods', id), {
@@ -314,4 +384,94 @@ export async function saveCloudPaymentMethod(pm: Omit<PaymentMethodItem, 'id' | 
     createdAt: new Date().toISOString(),
   });
   await bumpPublicDataVersion();
+}
+
+export async function loadCloudRewardsConfig(): Promise<RewardConfig> {
+  const empty: RewardConfig = {
+    bonusRules: [],
+    signInPlan: {
+      enabled: false,
+      title: 'Daily Check-In',
+      minDeposit: 0,
+      minBet: 0,
+      rules: '',
+      days: [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, bonusAmount: 0, extraLabel: '' })),
+    },
+    rescueRules: [],
+    referralMilestones: [],
+    promoCodes: [],
+  };
+  try {
+    const snap = await getDoc(doc(db, 'rewards_config', 'main'));
+    if (!snap.exists()) return empty;
+    const d = snap.data();
+    return {
+      bonusRules: Array.isArray(d.bonusRules) ? d.bonusRules : [],
+      signInPlan: d.signInPlan || empty.signInPlan,
+      rescueRules: Array.isArray(d.rescueRules) ? d.rescueRules : [],
+      referralMilestones: Array.isArray(d.referralMilestones) ? d.referralMilestones : [],
+      promoCodes: Array.isArray(d.publicPromoCodes) ? d.publicPromoCodes.map((p: { id?: string; code?: string; bonusAmount?: number; remainingUses?: number; expiresAt?: string }) => ({
+        id: p.id || makeId('promo'),
+        code: p.code || '',
+        bonusAmount: Number(p.bonusAmount || 0),
+        maxUses: Number(p.remainingUses || 100),
+        usedCount: 0,
+        expiresAt: p.expiresAt || '',
+        isPublic: true,
+        active: true,
+        createdAt: new Date().toISOString(),
+      })) : [],
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export async function saveCloudRewardsConfig(cfg: RewardConfig): Promise<void> {
+  const publicPromoCodes = (cfg.promoCodes || [])
+    .filter((c) => c.active && c.isPublic)
+    .slice(0, 50)
+    .map((c) => ({
+      id: c.id,
+      code: c.code,
+      bonusAmount: c.bonusAmount,
+      expiresAt: c.expiresAt,
+      remainingUses: Math.max(0, c.maxUses - c.usedCount),
+    }));
+  await setDoc(doc(db, 'rewards_config', 'main'), {
+    bonusRules: (cfg.bonusRules || []).slice(0, 50),
+    signInPlan: cfg.signInPlan,
+    rescueRules: (cfg.rescueRules || []).slice(0, 50),
+    referralMilestones: (cfg.referralMilestones || []).slice(0, 50),
+    publicPromoCodes,
+    updatedAt: serverTimestamp(),
+  });
+  await bumpPublicDataVersion();
+}
+
+export async function getCloudCounts(): Promise<{
+  gamesCount: number;
+  bannersCount: number;
+  promotionsCount: number;
+  missionsCount: number;
+  vipCount: number;
+  paymentCount: number;
+}> {
+  const [g, b, p, m, v, pay] = await Promise.all([
+    getDocs(query(collection(db, 'games'), limit(300))),
+    getDocs(query(collection(db, 'banners'), limit(50))),
+    getDocs(query(collection(db, 'promotions'), limit(50))),
+    getDocs(query(collection(db, 'missions'), limit(50))),
+    getDocs(query(collection(db, 'vipLevels'), limit(50))),
+    getDocs(query(collection(db, 'paymentMethods'), limit(50))),
+  ]);
+  await bumpPublicDataVersion();
+  return {
+    gamesCount: g.size,
+    bannersCount: b.size,
+    promotionsCount: p.size,
+    missionsCount: m.size,
+    vipCount: v.size,
+    paymentCount: pay.size,
+  };
 }
