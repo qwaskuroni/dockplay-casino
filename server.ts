@@ -1874,10 +1874,23 @@ async function bootstrap() {
           80
         );
         const category = normalizeCategory(raw.category ?? raw.type ?? raw.gameType ?? raw.game_type);
-        const rawThumb = String(raw.thumbnailUrl ?? raw.thumbnail ?? raw.image ?? raw.img ?? raw.icon ?? '');
+        const rawThumb = String(
+          raw.thumbnailUrl ??
+            raw.thumbnail ??
+            raw.thumb ??
+            raw.cover_portrait ??
+            raw.cover_landscape ??
+            raw.image ??
+            raw.img ??
+            raw.icon ??
+            ''
+        );
         const thumbnailUrl = isSafeHttpUrl(rawThumb) ? rawThumb : '';
-        const rawLaunch = String(raw.launchUrl ?? raw.launch_url ?? '');
-        const directLaunchUrl = isSafeHttpUrl(rawLaunch) ? rawLaunch : '';
+        const rawLaunchTemplate = String(raw.launchUrl ?? raw.launch_url ?? raw.embed_url ?? raw.url ?? '');
+        const resolvedLaunch = rawLaunchTemplate
+          .replace(/\{key\}/g, encodeURIComponent(s.gameApi.apiKey || ''))
+          .replace(/\{lang\}/g, encodeURIComponent(s.gameApi.language || 'en'));
+        const directLaunchUrl = isSafeHttpUrl(resolvedLaunch) ? resolvedLaunch : '';
         const isHot = Boolean(raw.isHot ?? raw.hot ?? raw.featured ?? false);
 
         const existing = s.games.find((g) => g.gameCode === gameCode && g.provider === provider);

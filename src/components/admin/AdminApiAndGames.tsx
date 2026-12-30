@@ -20,6 +20,7 @@ import {
   quickImportCloudGames,
   saveCloudGame,
   saveCloudGameApiConfig,
+  setupDemoSlotInCloud,
   testCloudGameApiConnection,
 } from '../../lib/firebaseAdmin';
 import type { GameApiConfigPublic, GameItem } from '../../types';
@@ -51,7 +52,7 @@ export function AdminApiSection({ token, isCloudMode = false, onRefreshParent }:
   const [quickProvider, setQuickProvider] = useState('');
   const [quickCategory, setQuickCategory] = useState<GameItem['category']>('slots');
 
-  const [busy, setBusy] = useState<'save' | 'test' | 'sync' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'test' | 'sync' | 'import' | 'demoslot' | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
@@ -314,6 +315,49 @@ export function AdminApiSection({ token, isCloudMode = false, onRefreshParent }:
           </p>
         </div>
       </div>
+
+      {/* DemoSlot Free Test Preset */}
+      {isCloudMode && (
+        <div className="rounded-xl border border-cyan-500/35 bg-cyan-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-cyan-200">DemoSlot Free Test Preset</p>
+            <p className="text-xs text-slate-300">
+              Paste your <span className="font-mono-num text-cyan-300">dsk_...</span> Partner Key in the API Key box below (or keep your saved key), then click to configure DemoSlot and load 8 verified games with thumbnails.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy('demoslot');
+              setNotice(null);
+              try {
+                const res = await setupDemoSlotInCloud(apiKey.trim() || undefined);
+                setConfig(res.config);
+                setProviderName('DemoSlot');
+                setBaseUrl('https://www.demoslot.com/api/v1');
+                setApiKey('');
+                setNotice({
+                  kind: 'ok',
+                  text: `DemoSlot connected! ${res.added} added, ${res.updated} updated (${res.total} total games). Games load live on your registered domain (d222.netlify.app).`,
+                });
+                onRefreshParent();
+              } catch (err) {
+                setNotice({
+                  kind: 'err',
+                  text: err instanceof Error ? err.message : 'DemoSlot setup failed.',
+                });
+              } finally {
+                setBusy(null);
+              }
+            }}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-cyan-400 px-4 text-xs font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-60 cursor-pointer"
+          >
+            <Gamepad2 className="h-4 w-4" />
+            {busy === 'demoslot' ? 'Loading Games...' : 'Setup DemoSlot & Load 8 Games'}
+          </button>
+        </div>
+      )}
 
       {/* Simple Mode Form */}
       <form onSubmit={saveConfig} className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">

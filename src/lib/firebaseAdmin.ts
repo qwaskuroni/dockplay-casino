@@ -497,8 +497,12 @@ function extractEmbedUrlAndOrigin(rawInput: string): { embedUrl: string; embedBa
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('Embed URL must start with https:// or http://.');
   }
+  const preservedUrl = parsed
+    .toString()
+    .replace(/%7B(game|code|key|lang)%7D/gi, '{$1}')
+    .slice(0, 2000);
   return {
-    embedUrl: parsed.toString().slice(0, 2000),
+    embedUrl: preservedUrl,
     embedBaseOrigin: parsed.origin.slice(0, 300),
   };
 }
@@ -677,13 +681,11 @@ export async function quickImportCloudGames(input: {
       .trim() || code;
     let directLaunchUrl = '';
     if (embedTemplate) {
-      if (embedTemplate.includes('{game}')) {
-        directLaunchUrl = embedTemplate.replace('{game}', encodeURIComponent(code));
-      } else if (embedTemplate.includes('{code}')) {
-        directLaunchUrl = embedTemplate.replace('{code}', encodeURIComponent(code));
-      } else {
-        directLaunchUrl = embedTemplate;
-      }
+      directLaunchUrl = embedTemplate
+        .replace(/\{game\}/gi, encodeURIComponent(code))
+        .replace(/\{code\}/gi, encodeURIComponent(code))
+        .replace(/\{key\}/gi, encodeURIComponent(String(apiData.apiKey || '')))
+        .replace(/\{lang\}/gi, encodeURIComponent(String(apiData.language || 'en')));
     }
     batch.set(doc(db, 'games', id), {
       id,
@@ -730,6 +732,145 @@ export async function quickImportCloudGames(input: {
   return {
     added,
     skipped,
+    total: existingSnap.size + added,
+    config: mapCloudGameApiPublic(updatedApiPayload),
+  };
+}
+
+const VERIFIED_DEMOSLOT_GAMES: Array<{
+  slug: string;
+  name: string;
+  provider: string;
+  thumb: string;
+}> = [
+  {
+    slug: 'sweet-bonanza',
+    name: 'Sweet Bonanza',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/sweet-bonanza-8506cded-s.webp',
+  },
+  {
+    slug: 'gates-of-olympus',
+    name: 'Gates of Olympus',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/gates-of-olympus-uaf0b1c8b-s.webp',
+  },
+  {
+    slug: 'big-bass-bonanza',
+    name: 'Big Bass Bonanza',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/big-bass-bonanza-2bfa7da7-s.webp',
+  },
+  {
+    slug: 'sugar-rush',
+    name: 'Sugar Rush',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/sugar-rush-b91d9d26-s.webp',
+  },
+  {
+    slug: 'starlight-princess',
+    name: 'Starlight Princess',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/starlight-princess-u7fb91555-s.webp',
+  },
+  {
+    slug: 'wanted-dead-or-a-wild',
+    name: 'Wanted Dead Or a Wild',
+    provider: 'Hacksaw Gaming',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/hacksaw-gaming/wanted-dead-or-a-wild-uda682f36-s.webp',
+  },
+  {
+    slug: 'the-dog-house',
+    name: 'The Dog House',
+    provider: 'Pragmatic Play',
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/pragmatic-play/the-dog-house-8d2eba79-s.webp',
+  },
+  {
+    slug: 'book-of-dead',
+    name: 'Book of Dead',
+    provider: "Play'n GO",
+    thumb: 'https://www.demoslot.com/wp-content/uploads/demoslot-embed/thumbs/playn-go/book-of-dead-uf211909b-s.webp',
+  },
+];
+
+export async function setupDemoSlotInCloud(rawApiKey?: string): Promise<{
+  added: number;
+  updated: number;
+  total: number;
+  config: GameApiConfigPublic;
+}> {
+  const ref = doc(db, 'admin_secrets', 'game_api');
+  const [apiSnap, existingSnap] = await Promise.all([
+    getDoc(ref).catch(() => null),
+    getDocs(query(collection(db, 'games'), limit(300))),
+  ]);
+  const cur = apiSnap?.exists() ? (apiSnap.data() as Record<string, unknown>) : {};
+  const finalKey = MAX_STR(rawApiKey || cur.apiKey || '', 512);
+  if (!finalKey) {
+    throw new Error('Paste your DemoSlot Partner Key (dsk_...) in the API Key field first.');
+  }
+
+  const embedTemplate = 'https://www.demoslot.com/embed/{game}/?key={key}&lang={lang}';
+  const bySlug = new Map<string, string>();
+  for (const d of existingSnap.docs) {
+    const code = String(d.data().gameCode || '').toLowerCase();
+    if (code) bySlug.set(code, d.id);
+  }
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  let added = 0;
+  let updated = 0;
+
+  for (const item of VERIFIED_DEMOSLOT_GAMES) {
+    const launchUrl = embedTemplate
+      .replace('{game}', encodeURIComponent(item.slug))
+      .replace('{key}', encodeURIComponent(finalKey))
+      .replace('{lang}', 'en');
+    const existingId = bySlug.get(item.slug.toLowerCase());
+    const id = existingId || makeId('gm');
+    batch.set(doc(db, 'games', id), {
+      id,
+      gameCode: item.slug,
+      title: item.name,
+      provider: item.provider,
+      category: 'slots',
+      thumbnailUrl: item.thumb,
+      directLaunchUrl: launchUrl,
+      isHot: true,
+      active: true,
+      source: 'api',
+      createdAt: nowIso,
+    });
+    if (existingId) updated += 1;
+    else added += 1;
+  }
+
+  await batch.commit();
+
+  const updatedApiPayload = {
+    providerName: 'DemoSlot',
+    apiKey: finalKey,
+    secretKey: MAX_STR(cur.secretKey ?? '', 512),
+    embedUrl: embedTemplate,
+    embedBaseOrigin: 'https://www.demoslot.com',
+    baseUrl: 'https://www.demoslot.com/api/v1',
+    agentCode: MAX_STR(cur.agentCode ?? '', 120),
+    gameListEndpoint: '/games',
+    launchEndpoint: '/games/launch',
+    currency: MAX_STR(cur.currency ?? 'BDT', 16) || 'BDT',
+    language: 'en',
+    lastSyncedAt: nowIso,
+    lastSyncCount: added + updated,
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(ref, updatedApiPayload);
+  await bumpPublicDataVersion({ gameApiReady: true });
+
+  return {
+    added,
+    updated,
     total: existingSnap.size + added,
     config: mapCloudGameApiPublic(updatedApiPayload),
   };

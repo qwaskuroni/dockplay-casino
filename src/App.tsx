@@ -378,6 +378,16 @@ export default function App() {
       setView('login');
       return;
     }
+    if (isFirebaseSession && game.directLaunchUrl) {
+      setSelectedGame(null);
+      setLaunchState({
+        launchUrl: game.directLaunchUrl,
+        gameTitle: game.title,
+        provider: game.provider,
+        mode,
+      });
+      return;
+    }
     setLaunchBusyMode(mode);
     try {
       const res = await apiRequest<{
