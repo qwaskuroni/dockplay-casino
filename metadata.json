@@ -1,0 +1,6 @@
+{
+  "name": "dockplay",
+  "description": "dockplay — API-powered gaming platform with live lobby, player wallets, and dedicated management console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

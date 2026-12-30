@@ -1,0 +1,58 @@
+{
+  "admin": {
+    "phone": "018894116022",
+    "passwordHash": "2208cb647df77b2867838e2112b539cf:64b35f787c48fafecaf4ed7b48956d85a253797d04d60c390bc22715b0e6a5688955e290bbf563dcce1ded27f9e05b1c5e61e8ff70827b479446713850b6d127",
+    "updatedAt": "2026-12-30T03:43:58.698Z"
+  },
+  "settings": {
+    "siteName": "dockplay",
+    "currencySymbol": "৳",
+    "defaultLanguage": "en",
+    "registrationOpen": true,
+    "maintenanceMode": false
+  },
+  "announcement": "",
+  "supportLinks": {
+    "whatsapp": "",
+    "facebook": "",
+    "telegram": "",
+    "liveChat": ""
+  },
+  "gameApi": {
+    "providerName": "",
+    "baseUrl": "",
+    "agentCode": "",
+    "apiKey": "",
+    "secretKey": "",
+    "gameListEndpoint": "/games",
+    "launchEndpoint": "/games/launch",
+    "currency": "BDT",
+    "language": "en",
+    "lastSyncedAt": null,
+    "lastSyncCount": 0,
+    "lastSyncError": null
+  },
+  "users": [
+    {
+      "id": "usr_cd6fdedfb158",
+      "phone": "01736694450",
+      "passwordHash": "75e9fe5fe40ebe3d4fb659bc791b223a:e9842625971ad1a4200503c9597d196063510269cbbdc79fbef7c856edb56ed253369e71d9cbf7ce320c6f053dd69bde218baba414620d38c2a3bc71918d3c39",
+      "balance": 0,
+      "rebateBalance": 0,
+      "referralCode": "60B89952",
+      "referredBy": null,
+      "favorites": [],
+      "vipLevel": "",
+      "status": "active",
+      "createdAt": "2026-12-30T03:47:27.356Z"
+    }
+  ],
+  "games": [],
+  "banners": [],
+  "promotions": [],
+  "missions": [],
+  "vipLevels": [],
+  "paymentMethods": [],
+  "transactions": [],
+  "auditLogs": []
+}

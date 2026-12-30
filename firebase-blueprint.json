@@ -1,0 +1,248 @@
+{
+  "entities": {
+    "PublicSiteConfig": {
+      "title": "Public Site Configuration",
+      "description": "Publicly readable site settings, announcement banner, and support links loaded by every customer.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "defaultLanguage": { "type": "string", "enum": ["en", "bn"] },
+        "registrationOpen": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 600 },
+        "whatsapp": { "type": "string", "maxLength": 300 },
+        "facebook": { "type": "string", "maxLength": 300 },
+        "telegram": { "type": "string", "maxLength": 300 },
+        "liveChat": { "type": "string", "maxLength": 300 },
+        "gameApiReady": { "type": "boolean" },
+        "dataVersion": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "currencySymbol", "defaultLanguage", "registrationOpen", "maintenanceMode", "announcement", "gameApiReady", "dataVersion", "updatedAt"]
+    },
+    "Game": {
+      "title": "Game Catalog Entry",
+      "description": "Public game item displayed in the dockplay lobby.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameCode": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["slots", "live", "sports", "esports", "poker", "fish", "lottery"] },
+        "thumbnailUrl": { "type": "string", "maxLength": 1000 },
+        "directLaunchUrl": { "type": "string", "maxLength": 1000 },
+        "isHot": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["api", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "gameCode", "title", "provider", "category", "isHot", "active", "source", "createdAt"]
+    },
+    "Banner": {
+      "title": "Lobby Banner",
+      "description": "Hero carousel banner managed by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "targetUrl": { "type": "string", "maxLength": 1000 },
+        "order": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "imageUrl", "order", "active", "createdAt"]
+    },
+    "Promotion": {
+      "title": "Promotion Card",
+      "description": "Promotional offer displayed in the Promotions tab.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "bonusLabel": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "active", "createdAt"]
+    },
+    "Mission": {
+      "title": "Mission Item",
+      "description": "Player mission card managed by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "rewardAmount": { "type": "number" },
+        "requirement": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "rewardAmount", "active", "createdAt"]
+    },
+    "VipLevel": {
+      "title": "VIP Level Tier",
+      "description": "VIP tier thresholds, rebate percentages, and upgrade bonus.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "levelName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "minTurnover": { "type": "number" },
+        "rebatePercent": { "type": "number" },
+        "upgradeBonus": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "levelName", "minTurnover", "rebatePercent", "upgradeBonus", "createdAt"]
+    },
+    "PaymentMethod": {
+      "title": "Payment Method",
+      "description": "Deposit and withdrawal channel displayed to players.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["bkash", "nagad", "rocket", "bank", "usdt", "other"] },
+        "accountNumber": { "type": "string", "maxLength": 120 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "instructions": { "type": "string", "maxLength": 1000 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "type", "minAmount", "maxAmount", "active", "createdAt"]
+    },
+    "RewardsConfig": {
+      "title": "Public Rewards Configuration",
+      "description": "Active bonus rules, 7-day check-in plan, rescue fund rules, referral milestones, and public promo list.",
+      "type": "object",
+      "properties": {
+        "bonusRules": { "type": "array" },
+        "signInPlan": { "type": "object" },
+        "rescueRules": { "type": "array" },
+        "referralMilestones": { "type": "array" },
+        "publicPromoCodes": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bonusRules", "signInPlan", "rescueRules", "referralMilestones", "publicPromoCodes", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "Player Profile",
+      "description": "Private player account record strictly isolated to owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "nickname": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user"] },
+        "balance": { "type": "number" },
+        "rebateBalance": { "type": "number" },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "vipLevel": { "type": "string", "maxLength": 32 },
+        "favorites": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "balance", "rebateBalance", "vipLevel", "favorites", "status", "createdAt", "updatedAt"]
+    },
+    "PlayerTransaction": {
+      "title": "Player Transaction",
+      "description": "Deposit, withdrawal, bet, win, rebate, or bonus record belonging to a player.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["deposit", "withdraw", "adjustment", "bonus"] },
+        "amount": { "type": "number" },
+        "methodName": { "type": "string", "maxLength": 80 },
+        "accountNumber": { "type": "string", "maxLength": 120 },
+        "trxId": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "type", "amount", "methodName", "status", "createdAt"]
+    },
+    "PlayerSuggestion": {
+      "title": "Player Feedback",
+      "description": "Complaint or suggestion submitted by an authenticated player.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "maxLength": 64 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "category", "message", "status", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "Admin Marker",
+      "description": "Trusted UID allowlist entry managed out-of-band.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["uid", "active"]
+    }
+  },
+  "firestore": {
+    "/public_site/{docId}": {
+      "schema": { "$ref": "#/entities/PublicSiteConfig" },
+      "description": "Publicly readable site settings document (docId = config)."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "Public game catalog displayed in the lobby."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Public hero banner carousel items."
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/Promotion" },
+      "description": "Public promotion cards."
+    },
+    "/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/Mission" },
+      "description": "Public mission definitions."
+    },
+    "/vipLevels/{vipId}": {
+      "schema": { "$ref": "#/entities/VipLevel" },
+      "description": "Public VIP tier configuration."
+    },
+    "/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Public payment method instructions."
+    },
+    "/rewards_config/{docId}": {
+      "schema": { "$ref": "#/entities/RewardsConfig" },
+      "description": "Public rewards configuration document (docId = main)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin UID registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Strictly isolated private player profile documents."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PlayerTransaction" },
+      "description": "Player financial transaction history."
+    },
+    "/users/{userId}/suggestions/{sugId}": {
+      "schema": { "$ref": "#/entities/PlayerSuggestion" },
+      "description": "Player feedback and complaints."
+    }
+  }
+}

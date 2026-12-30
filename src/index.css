@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", "Hind Siliguri", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --color-emerald-canvas: #043536;
+  --color-emerald-deep: #022627;
+  --color-emerald-surface: #073f40;
+  --color-emerald-card: #062f30;
+  --color-emerald-border: #0f5658;
+  --color-brand-gold: #facc15;
+  --color-brand-gold-deep: #eab308;
+  --color-brand-cyan: #22d3c5;
+  --color-brand-coral: #e57b65;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #043536;
+    color: #f1f5f9;
+    font-family: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: "Outfit", "Hind Siliguri", system-ui, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.dockplay-auth-bg {
+  background:
+    radial-gradient(circle at 20% 15%, rgba(20, 184, 166, 0.14), transparent 45%),
+    radial-gradient(circle at 85% 75%, rgba(234, 179, 8, 0.08), transparent 40%),
+    linear-gradient(180deg, #05393a 0%, #03292a 55%, #022021 100%);
+}
+
+.dockplay-lobby-bg {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(16, 122, 120, 0.25), transparent 42%),
+    linear-gradient(180deg, #043738 0%, #032c2d 100%);
+}
+
+.dockplay-gold-btn {
+  background: linear-gradient(180deg, #ffe24d 0%, #f3b80d 100%);
+  box-shadow: 0 4px 14px rgba(243, 184, 13, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  color: #5c3702;
+}
+
+.dockplay-gold-btn:hover {
+  background: linear-gradient(180deg, #ffe96f 0%, #f6c424 100%);
+}
+
+.dockplay-drawer-tile {
+  background: linear-gradient(180deg, #084142 0%, #052e2f 100%);
+  border: 1px solid rgba(25, 132, 133, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 10px rgba(0, 0, 0, 0.18);
+}
+
+.dockplay-drawer-tile:hover {
+  border-color: rgba(34, 211, 197, 0.55);
+  background: linear-gradient(180deg, #0a4b4c 0%, #063536 100%);
+}
+
+@keyframes marqueeScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.dockplay-marquee {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: marqueeScroll 22s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dockplay-marquee {
+    animation: none;
+  }
+}
+
+/* Hide scrollbars cleanly for horizontal category rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
