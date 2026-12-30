@@ -17,6 +17,11 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '../../types';
 import { apiRequest } from '../../lib/api';
+import {
+  changeCloudLoginPassword,
+  isCloudPlayerToken,
+  updateCloudPlayerProfile,
+} from '../../lib/firebasePlayer';
 import { SubPageShell, type MemberSubPage } from './MemberShell';
 
 interface MyAccountViewProps {
@@ -41,12 +46,23 @@ export function MyAccountView({ token, user, onBack, onUserUpdate }: MyAccountVi
     setFeedback(null);
     setBusy(true);
     try {
-      const res = await apiRequest<{ user: AuthUser }>('/api/player/profile', {
-        method: 'PUT',
-        token,
-        body: { realName, nickname, facebook, google, whatsapp, email },
-      });
-      onUserUpdate(res.user);
+      const nextUser = isCloudPlayerToken(token)
+        ? await updateCloudPlayerProfile(user, {
+            realName,
+            nickname,
+            facebook,
+            google,
+            whatsapp,
+            email,
+          })
+        : (
+            await apiRequest<{ user: AuthUser }>('/api/player/profile', {
+              method: 'PUT',
+              token,
+              body: { realName, nickname, facebook, google, whatsapp, email },
+            })
+          ).user;
+      onUserUpdate(nextUser);
       setFeedback({ kind: 'ok', text: 'Account information saved securely.' });
     } catch (err) {
       setFeedback({ kind: 'err', text: err instanceof Error ? err.message : 'Save failed.' });
@@ -383,7 +399,18 @@ export function PasswordView({ token, user, kind, onBack, onUserUpdate }: Passwo
     }
     setBusy(true);
     try {
-      if (kind === 'login') {
+      if (isCloudPlayerToken(token)) {
+        if (kind === 'login') {
+          await changeCloudLoginPassword(currentPassword, newPassword);
+          setFeedback({ kind: 'ok', text: 'Login password updated successfully.' });
+        } else {
+          setFeedback({
+            kind: 'err',
+            text: 'Transaction password is not required for cloud withdrawals; admin verifies every request.',
+          });
+          return;
+        }
+      } else if (kind === 'login') {
         await apiRequest('/api/player/password', {
           method: 'POST',
           token,

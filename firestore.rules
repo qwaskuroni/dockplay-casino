@@ -183,6 +183,18 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidLinkedWallet(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'provider', 'providerLabel', 'accountNumber', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'provider', 'providerLabel', 'accountNumber', 'accountHolder', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.provider in ['bkash', 'nagad', 'rocket', 'bank', 'usdt', 'other']
+        && data.providerLabel is string && data.providerLabel.size() >= 1 && data.providerLabel.size() <= 64
+        && data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 120
+        && isOptString(data, 'accountHolder', 120)
+        && data.createdAt is timestamp;
+    }
+
     function isValidAdminGameApi(data) {
       return data.keys().hasAll(['updatedAt'])
         && data.keys().hasOnly(['providerName', 'apiKey', 'secretKey', 'embedUrl', 'embedBaseOrigin', 'baseUrl', 'agentCode', 'gameListEndpoint', 'launchEndpoint', 'currency', 'language', 'lastSyncedAt', 'lastSyncCount', 'updatedAt'])
@@ -373,6 +385,21 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
         allow delete: if false;
+      }
+
+      match /wallets/{walletId} {
+        allow get: if isValidId(userId) && isValidId(walletId) && (isOwner(userId) || isAdmin());
+        allow list: if (isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid) || isAdmin();
+        allow create: if isValidId(userId)
+          && isValidId(walletId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isOwner(userId)
+          && isValidLinkedWallet(incoming())
+          && incoming().id == walletId
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(walletId) && isOwner(userId);
       }
     }
   }

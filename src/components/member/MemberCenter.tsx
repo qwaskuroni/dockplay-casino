@@ -34,6 +34,12 @@ import type {
   VipLevelItem,
 } from '../../types';
 import { apiRequest, formatMoney } from '../../lib/api';
+import {
+  isCloudPlayerToken,
+  loadCloudMemberSummary,
+  loadCloudPlayerTransactions,
+  refreshCloudPlayerBalance,
+} from '../../lib/firebasePlayer';
 import { SubPageShell, type MemberSubPage } from './MemberShell';
 import { BankAccountView, DepositView, WithdrawalView } from './MemberWalletViews';
 import { GameStatsView, RecordListView, TransactionHistoryView } from './MemberRecordViews';
@@ -90,12 +96,18 @@ export function MemberCenter({
 
   useEffect(() => {
     let active = true;
-    apiRequest<{ transactions: TransactionItem[] }>('/api/player/transactions', { token })
+    const txLoader = isCloudPlayerToken(token)
+      ? loadCloudPlayerTransactions().then((transactions) => ({ transactions }))
+      : apiRequest<{ transactions: TransactionItem[] }>('/api/player/transactions', { token });
+    txLoader
       .then((res) => {
         if (active) setTransactions(res.transactions);
       })
       .catch(() => {});
-    apiRequest<MemberSummary>('/api/player/member-summary', { token })
+    const summaryLoader = isCloudPlayerToken(token)
+      ? loadCloudMemberSummary(user)
+      : apiRequest<MemberSummary>('/api/player/member-summary', { token });
+    summaryLoader
       .then((res) => {
         if (active) setSummary(res);
       })
@@ -108,9 +120,11 @@ export function MemberCenter({
   async function refreshBalance() {
     setRefreshing(true);
     try {
-      const res = await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
-        token,
-      });
+      const res = isCloudPlayerToken(token)
+        ? await refreshCloudPlayerBalance()
+        : await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
+            token,
+          });
       onUserUpdate({ ...user, balance: res.balance, rebateBalance: res.rebateBalance });
     } catch {
       // ignore
@@ -148,6 +162,7 @@ export function MemberCenter({
     return (
       <DepositView
         token={token}
+        user={user}
         paymentMethods={paymentMethods}
         currencySymbol={currencySymbol}
         onBack={() => setPage('overview')}

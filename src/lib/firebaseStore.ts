@@ -215,7 +215,11 @@ function mapFirebaseAuthError(err: unknown): string {
   if (code === 'auth/operation-not-allowed') {
     return 'Enable "Email/Password" in Firebase Console → Authentication → Sign-in method (no OTP required).';
   }
-  return err instanceof Error ? err.message : 'Authentication failed.';
+  const msg = err instanceof Error ? err.message : '';
+  if (code === 'auth/internal-error' && msg.includes('DB_TIMEOUT')) {
+    return 'Your browser storage took too long to respond. Please refresh the page and try again.';
+  }
+  return msg || 'Authentication failed.';
 }
 
 export async function registerWithPhoneNoOtp(phone: string, password: string): Promise<{

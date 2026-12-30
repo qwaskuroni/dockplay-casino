@@ -184,6 +184,21 @@
       },
       "required": ["id", "ownerId", "category", "message", "status", "createdAt"]
     },
+    "PlayerWallet": {
+      "title": "Player Linked Wallet",
+      "description": "Receiving bKash/Nagad/Rocket/Bank/USDT account linked by a player for withdrawals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["bkash", "nagad", "rocket", "bank", "usdt", "other"] },
+        "providerLabel": { "type": "string", "maxLength": 64 },
+        "accountNumber": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "provider", "providerLabel", "accountNumber", "createdAt"]
+    },
     "AdminMarker": {
       "title": "Admin Marker",
       "description": "Trusted UID allowlist entry managed out-of-band.",
@@ -269,6 +284,10 @@
     "/users/{userId}/suggestions/{sugId}": {
       "schema": { "$ref": "#/entities/PlayerSuggestion" },
       "description": "Player feedback and complaints."
+    },
+    "/users/{userId}/wallets/{walletId}": {
+      "schema": { "$ref": "#/entities/PlayerWallet" },
+      "description": "Player linked withdrawal accounts."
     }
   }
 }

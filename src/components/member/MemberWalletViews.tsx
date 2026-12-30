@@ -20,6 +20,15 @@ import type {
 } from '../../types';
 import { apiRequest, formatMoney } from '../../lib/api';
 import {
+  addCloudWallet,
+  deleteCloudWallet,
+  isCloudPlayerToken,
+  loadCloudWallets,
+  refreshCloudPlayerBalance,
+  submitCloudDeposit,
+  submitCloudWithdraw,
+} from '../../lib/firebasePlayer';
+import {
   ProviderBadge,
   SubPageShell,
   formatShortDateTime,
@@ -63,7 +72,10 @@ export function BankAccountView({ token, user, onBack, onUserUpdate }: BankAccou
   const [error, setError] = useState('');
 
   useEffect(() => {
-    apiRequest<{ wallets: LinkedWalletItem[] }>('/api/player/wallets', { token })
+    const loader = isCloudPlayerToken(token)
+      ? loadCloudWallets().then((wallets) => ({ wallets }))
+      : apiRequest<{ wallets: LinkedWalletItem[] }>('/api/player/wallets', { token });
+    loader
       .then((res) => setWallets(res.wallets))
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -74,14 +86,16 @@ export function BankAccountView({ token, user, onBack, onUserUpdate }: BankAccou
     setError('');
     setBusy(true);
     try {
-      const res = await apiRequest<{ wallets: LinkedWalletItem[]; user: AuthUser }>(
-        '/api/player/wallets',
-        {
-          method: 'POST',
-          token,
-          body: { provider, accountNumber, accountHolder },
-        }
-      );
+      const res = isCloudPlayerToken(token)
+        ? await addCloudWallet({ provider, accountNumber, accountHolder, currentUser: user })
+        : await apiRequest<{ wallets: LinkedWalletItem[]; user: AuthUser }>(
+            '/api/player/wallets',
+            {
+              method: 'POST',
+              token,
+              body: { provider, accountNumber, accountHolder },
+            }
+          );
       setWallets(res.wallets);
       onUserUpdate(res.user);
       setAccountNumber('');
@@ -95,10 +109,12 @@ export function BankAccountView({ token, user, onBack, onUserUpdate }: BankAccou
 
   async function handleDelete(id: string) {
     try {
-      const res = await apiRequest<{ wallets: LinkedWalletItem[]; user: AuthUser }>(
-        `/api/player/wallets/${id}`,
-        { method: 'DELETE', token }
-      );
+      const res = isCloudPlayerToken(token)
+        ? await deleteCloudWallet(id, user)
+        : await apiRequest<{ wallets: LinkedWalletItem[]; user: AuthUser }>(
+            `/api/player/wallets/${id}`,
+            { method: 'DELETE', token }
+          );
       setWallets(res.wallets);
       onUserUpdate(res.user);
     } catch {
@@ -287,7 +303,10 @@ export function WithdrawalView({
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
-    apiRequest<{ wallets: LinkedWalletItem[] }>('/api/player/wallets', { token })
+    const loader = isCloudPlayerToken(token)
+      ? loadCloudWallets().then((wallets) => ({ wallets }))
+      : apiRequest<{ wallets: LinkedWalletItem[] }>('/api/player/wallets', { token });
+    loader
       .then((res) => {
         setWallets(res.wallets);
         if (res.wallets.length > 0) {
@@ -305,9 +324,11 @@ export function WithdrawalView({
   async function handleRefreshBalance() {
     setRefreshing(true);
     try {
-      const res = await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
-        token,
-      });
+      const res = isCloudPlayerToken(token)
+        ? await refreshCloudPlayerBalance()
+        : await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
+            token,
+          });
       onUserUpdate({ ...user, balance: res.balance, rebateBalance: res.rebateBalance });
     } catch {
       // ignore
@@ -328,31 +349,38 @@ export function WithdrawalView({
       setFeedback({ kind: 'err', text: 'Enter a valid withdrawal amount.' });
       return;
     }
-    if (user.hasTransactionPassword && !txPassword) {
+    if (!isCloudPlayerToken(token) && user.hasTransactionPassword && !txPassword) {
       setFeedback({ kind: 'err', text: 'Enter your transaction password.' });
       return;
     }
     setBusy(true);
     try {
-      const res = await apiRequest<{ transaction: TransactionItem; user: AuthUser }>(
-        '/api/player/transactions',
-        {
-          method: 'POST',
-          token,
-          body: {
-            type: 'withdraw',
+      const res = isCloudPlayerToken(token)
+        ? await submitCloudWithdraw({
             amount: num,
             methodName: selectedWallet.providerLabel,
             accountNumber: selectedWallet.accountNumber,
-            transactionPassword: txPassword,
-          },
-        }
-      );
+            currentUser: user,
+          })
+        : await apiRequest<{ transaction: TransactionItem; user: AuthUser }>(
+            '/api/player/transactions',
+            {
+              method: 'POST',
+              token,
+              body: {
+                type: 'withdraw',
+                amount: num,
+                methodName: selectedWallet.providerLabel,
+                accountNumber: selectedWallet.accountNumber,
+                transactionPassword: txPassword,
+              },
+            }
+          );
       onUserUpdate(res.user);
       onTxCreated(res.transaction);
       setAmount('');
       setTxPassword('');
-      setFeedback({ kind: 'ok', text: 'Withdrawal request submitted successfully.' });
+      setFeedback({ kind: 'ok', text: 'Withdrawal request submitted! Pending admin approval.' });
     } catch (err) {
       setFeedback({ kind: 'err', text: err instanceof Error ? err.message : 'Withdrawal failed.' });
     } finally {
@@ -565,6 +593,7 @@ export function WithdrawalView({
 
 interface DepositViewProps {
   token: string;
+  user: AuthUser;
   paymentMethods: PaymentMethodItem[];
   currencySymbol: string;
   onBack: () => void;
@@ -575,6 +604,7 @@ interface DepositViewProps {
 
 export function DepositView({
   token,
+  user,
   paymentMethods,
   currencySymbol,
   onBack,
@@ -616,26 +646,41 @@ export function DepositView({
       setFeedback({ kind: 'err', text: 'Enter a valid deposit amount.' });
       return;
     }
+    if (num < selected.minAmount || num > selected.maxAmount) {
+      setFeedback({
+        kind: 'err',
+        text: `Amount must be between ${formatMoney(selected.minAmount, currencySymbol)} and ${formatMoney(selected.maxAmount, currencySymbol)}.`,
+      });
+      return;
+    }
     if (!trxId.trim()) {
       setFeedback({ kind: 'err', text: 'Transaction ID (TrxID) is required.' });
       return;
     }
     setBusy(true);
     try {
-      const res = await apiRequest<{ transaction: TransactionItem; user: AuthUser }>(
-        '/api/player/transactions',
-        {
-          method: 'POST',
-          token,
-          body: {
-            type: 'deposit',
+      const res = isCloudPlayerToken(token)
+        ? await submitCloudDeposit({
             amount: num,
             methodName: selected.name,
             accountNumber: selected.accountNumber,
             trxId: trxId.trim(),
-          },
-        }
-      );
+            currentUser: user,
+          })
+        : await apiRequest<{ transaction: TransactionItem; user: AuthUser }>(
+            '/api/player/transactions',
+            {
+              method: 'POST',
+              token,
+              body: {
+                type: 'deposit',
+                amount: num,
+                methodName: selected.name,
+                accountNumber: selected.accountNumber,
+                trxId: trxId.trim(),
+              },
+            }
+          );
       onUserUpdate(res.user);
       onTxCreated(res.transaction);
       setAmount('');

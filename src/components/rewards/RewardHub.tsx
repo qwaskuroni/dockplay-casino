@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, RewardHubPayload, VipLevelItem } from '../../types';
 import { apiRequest, formatMoney } from '../../lib/api';
+import { isCloudPlayerToken, refreshCloudPlayerBalance } from '../../lib/firebasePlayer';
 import { fetchRewardsConfigFromFirestore } from '../../lib/firebaseStore';
 import { SubPageShell } from '../member/MemberShell';
 import { InviteFriendsView } from '../member/MemberExtrasViews';
@@ -72,7 +73,7 @@ export function RewardHub({
 
   const loadHub = useCallback(async () => {
     const cloudRewards = await fetchRewardsConfigFromFirestore();
-    if (!token || !user || user.role !== 'user') {
+    if (!token || !user || user.role !== 'user' || isCloudPlayerToken(token)) {
       if (cloudRewards) {
         setHub((prev) => ({ ...prev, ...cloudRewards }));
       }
@@ -116,9 +117,11 @@ export function RewardHub({
   async function refreshBalance() {
     setRefreshing(true);
     try {
-      const res = await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
-        token: currentToken,
-      });
+      const res = isCloudPlayerToken(currentToken)
+        ? await refreshCloudPlayerBalance()
+        : await apiRequest<{ balance: number; rebateBalance: number }>('/api/player/balance', {
+            token: currentToken,
+          });
       onUserUpdate({ ...currentUser, balance: res.balance, rebateBalance: res.rebateBalance });
       await loadHub();
     } catch {

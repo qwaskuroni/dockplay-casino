@@ -29,6 +29,11 @@ import type {
 } from '../../types';
 import { apiRequest, formatMoney } from '../../lib/api';
 import {
+  isCloudPlayerToken,
+  loadCloudPlayerTransactions,
+  submitCloudSuggestion,
+} from '../../lib/firebasePlayer';
+import {
   NoDataView,
   SubPageShell,
   formatMonthDay,
@@ -73,6 +78,20 @@ export function InviteFriendsView({
   }, [milestones, claimedMilestoneIds]);
 
   useEffect(() => {
+    if (isCloudPlayerToken(token)) {
+      loadCloudPlayerTransactions()
+        .then((txs) =>
+          setRefTrx(
+            txs.filter(
+              (t) =>
+                t.methodName === 'Referral Reward' ||
+                t.note.toLowerCase().includes('referral')
+            )
+          )
+        )
+        .catch(() => {});
+      return;
+    }
     if (milestones.length === 0) {
       apiRequest<{ referralMilestones: ReferralMilestoneItem[]; claimedMilestoneIds: string[] }>(
         '/api/player/rewards-hub',
@@ -104,6 +123,7 @@ export function InviteFriendsView({
       : `https://dockplay/?r=${encodeURIComponent(code)}`;
 
   useEffect(() => {
+    if (isCloudPlayerToken(token)) return;
     apiRequest<ReferralSummary>('/api/player/referrals', { token })
       .then(setSummary)
       .catch(() => {});
@@ -624,6 +644,13 @@ export function RebateView({
 
   async function handleClaim() {
     setFeedback(null);
+    if (isCloudPlayerToken(token)) {
+      setFeedback({
+        kind: 'err',
+        text: 'Automatic rebate claims require a live backend server (VITE_API_BASE_URL). Admin can credit rebates manually.',
+      });
+      return;
+    }
     setBusy(true);
     try {
       const res = await apiRequest<{ claimed: number; user: AuthUser }>('/api/player/rebates/claim', {
@@ -781,6 +808,11 @@ export function InternalMessageView({ token, onBack, onUnreadChange }: InternalM
   };
 
   useEffect(() => {
+    if (isCloudPlayerToken(token)) {
+      setMessages([]);
+      syncUnread([]);
+      return;
+    }
     apiRequest<{ messages: MemberMessageItem[] }>('/api/player/messages', { token })
       .then((res) => {
         setMessages(res.messages);
@@ -1021,11 +1053,15 @@ export function SuggestionView({ token, onBack }: SuggestionViewProps) {
     }
     setBusy(true);
     try {
-      await apiRequest('/api/player/suggestions', {
-        method: 'POST',
-        token,
-        body: { issueType, content },
-      });
+      if (isCloudPlayerToken(token)) {
+        await submitCloudSuggestion(issueType, content);
+      } else {
+        await apiRequest('/api/player/suggestions', {
+          method: 'POST',
+          token,
+          body: { issueType, content },
+        });
+      }
       setIssueType('');
       setContent('');
       setCaptchaInput('');
